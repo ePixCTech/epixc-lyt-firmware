@@ -1,5 +1,8 @@
 # AGENTS.md — WLED AI Coding Agent & AI Code Review Reference
 
+> **Fork note.** This is a modified WLED (see `readme.md`). Do not add an AI co-author line to
+> commits or pull requests.
+
 WLED is C++ firmware for ESP32/ESP8266 microcontrollers controlling addressable LEDs,
 with a web UI (HTML/JS/CSS). Built with PlatformIO (Arduino framework) and Node.js tooling.
 
@@ -106,12 +109,9 @@ docs/                # Coding convention docs
 ### Branch / Release Structure
 
 ```text
-main                # Main development trunk (daily/nightly) 17.0.0-devV5. Target branch for PRs.
-16_x                # maintenance for release 16.0.x
-0_15_x              # maintenance (bugfixes only) for previous release 0.15.x
-(tag) v0.14.4       # old version 0.14.4 (no maintenance)
-(tag) v0.13.3       # old version 0.13.3 (no maintenance)
-(tag) v0. ... . ... # historical versions 0.12.x and before
+master              # Trunk and the only branch: PRs target it, releases are pushed from it
+(tag) lyt-vX.Y.Z-pixcN  # ePixC firmware releases (annotated; never moved or deleted)
+(tag) v0.5.0 ... v0.12.1-b1  # upstream WLED versions, kept for history, no maintenance
 ```
 
 ## C++ Code Style (wled00/, usermods/)

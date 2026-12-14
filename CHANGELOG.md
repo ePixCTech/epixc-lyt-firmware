@@ -1,5 +1,7 @@
 ## WLED changelog
 
+This is the upstream WLED changelog, kept for history. ePixC firmware releases are the `lyt-v*` tags (see readme.md); they are not listed here.
+
 #### Build 2410270
 -   WLED 0.15.0-b7 release
 -   Re-license the WLED project from MIT to EUPL (#4194 by @Aircoookie)

@@ -1,5 +1,11 @@
 #define WLED_DEFINE_GLOBAL_VARS //only in one source file, wled.cpp!
 #include "wled.h"
+#ifdef PIXC_LAN_AUTH
+#include "pixc_device.h"
+#include "pixc_lan.h"   // pixcConfigWriteDue (D465)
+#include "pixc_last_state.h"
+#include "../usermods/pixc_connect_blink/pixc_logic.h"
+#endif
 #include "wled_ethernet.h"
 #ifdef ARDUINO_ARCH_ESP32
 #include "esp_efuse.h"
@@ -43,6 +49,12 @@ WLED::WLED()
 // turns all LEDs off and restarts ESP
 void WLED::reset()
 {
+#ifdef PIXC_LAN_AUTH
+  // ePixC (D465): a config write the flash ceiling is holding back is saved before the restart, so
+  // spacing writes out never loses one to a reboot. Also covers a flag set by another task after
+  // this loop's save.
+  if (configNeedsWrite) serializeConfigToFS();
+#endif
   briT = 0;
   #ifdef WLED_ENABLE_WEBSOCKETS
   ws.closeAll(1012);
@@ -84,6 +96,10 @@ void WLED::loop()
   handleIR();        // 2nd call to function needed for ESP32 to return valid results -- should be good for ESP8266, too
   #endif
   handleConnection();
+  #if defined(PIXC_MQTT_ESP_IDF) && !defined(WLED_DISABLE_MQTT)
+  // ePixC: MQTT callbacks run here, on the loop task, not on esp-mqtt's (pixc_mqtt_client.h).
+  if (mqtt != nullptr) mqtt->loop();
+  #endif
   #ifdef WLED_ENABLE_ADALIGHT
   handleSerial();
   #endif
@@ -251,7 +267,14 @@ void WLED::loop()
     loadLedmap = -1;
   }
   yield();
+#ifdef PIXC_LAN_AUTH
+  // ePixC (D465): every signed /json/cfg is a flash write, so the save is metered
+  // (pixc::lan::kCfgWriteBurst, kCfgWriteRefillMs). One that has to wait keeps the flag set and is
+  // saved, with every change made meanwhile, at the next write allowed; reset() saves it first.
+  if (configNeedsWrite && pixcConfigWriteDue()) serializeConfigToFS();
+#else
   if (configNeedsWrite) serializeConfigToFS();
+#endif
 
   yield();
   handleWs();
@@ -361,7 +384,25 @@ void WLED::loop()
 #if WLED_WATCHDOG_TIMEOUT > 0
 void WLED::enableWatchdog() {
   #ifdef ARDUINO_ARCH_ESP32
+  #if ESP_IDF_VERSION_MAJOR >= 5
+  // ePixC (fw-idf5): IDF 5 takes a config struct. Arduino 3.x has already started the task
+  // watchdog (CONFIG_ESP_TASK_WDT_INIT, 5 s), so it is reconfigured, as esp_task_wdt_init() did on
+  // IDF 4.4 when the watchdog was running: the new timeout and a panic, and the idle tasks that
+  // the framework's sdkconfig watches. Upstream never gets here: its IDF 5 envs set the timeout to 0.
+  esp_task_wdt_config_t wdtConfig = {};
+  wdtConfig.timeout_ms = WLED_WATCHDOG_TIMEOUT * 1000;
+  #if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+  wdtConfig.idle_core_mask |= 1 << 0;
+  #endif
+  #if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+  wdtConfig.idle_core_mask |= 1 << 1;
+  #endif
+  wdtConfig.trigger_panic = true;
+  esp_err_t watchdog = esp_task_wdt_reconfigure(&wdtConfig);
+  if (watchdog == ESP_ERR_INVALID_STATE) watchdog = esp_task_wdt_init(&wdtConfig);   // not started yet
+  #else
   esp_err_t watchdog = esp_task_wdt_init(WLED_WATCHDOG_TIMEOUT, true);
+  #endif
   DEBUG_PRINT(F("Watchdog enabled: "));
   if (watchdog == ESP_OK) {
     DEBUG_PRINTLN(F("OK"));
@@ -557,9 +598,23 @@ void WLED::setup()
   if (strcmp(multiWiFi[0].clientSSID, DEFAULT_CLIENT_SSID) == 0 && !configBackupExists())
     showWelcomePage = true;
 
+  // fill in unique mdns default
+  if (strcmp(cmDNS, DEFAULT_MDNS_NAME) == 0) sprintf_P(cmDNS, PSTR("epixc-%*s"), 6, escapedMac.c_str() + 6);
+
   #ifndef ESP8266
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+#ifdef PIXC_LAN_AUTH
+  // ePixC (review 2026-11-10): the Wi-Fi driver never stores the home network's name and password
+  // in NVS. wsec.json already holds them, on the filesystem; NVS is not encrypted (the prebuilt
+  // framework has no NVS encryption), so upstream's copy at the first connection would be one
+  // more place to read them from the chip.
+  // With persistent(false) the driver starts with RAM storage (WiFi.mode() below). Upstream keeps
+  // the copy for a faster first connection; bench: cold-boot connect time, and the reconnect after
+  // a router restart.
+  WiFi.persistent(false);
+#else
   WiFi.persistent(true); // storing credentials in NVM fixes boot-up pause as connection is much faster, is disabled after first connection
+#endif
   // ESP32 DNS name must be set before the first connection to the DHCP server; otherwise, the default ESP name (such as "esp32s3-267D0C") will be used.
   char hostname[64] = {'\0'};
   getWLEDhostname(hostname, sizeof(hostname), true);   // create DNS name based on mDNS name if set, or fall back to standard WLED server name
@@ -569,6 +624,11 @@ void WLED::setup()
   #endif
   WiFi.onEvent(WiFiEvent);
   WiFi.mode(WIFI_STA); // enable scanning
+#if defined(PIXC_LAN_AUTH) && defined(ARDUINO_ARCH_ESP32)
+  // ePixC: RAM storage again, now that the driver is up and before the first WiFi.begin()
+  // (initConnection), in case anything started the driver before persistent(false) above.
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2))
   // WiFi.setBandMode(WIFI_BAND_MODE_AUTO) can also be used without SOC_WIFI_SUPPORT_5G
@@ -591,8 +651,6 @@ void WLED::setup()
   }
   #endif
 
-  // fill in unique mdns default
-  if (strcmp(cmDNS, DEFAULT_MDNS_NAME) == 0) sprintf_P(cmDNS, PSTR("wled-%*s"), 6, escapedMac.c_str() + 6);
 #ifndef WLED_DISABLE_MQTT
   if (mqttDeviceTopic[0] == 0) sprintf_P(mqttDeviceTopic, PSTR("wled/%*s"), 6, escapedMac.c_str() + 6);
   if (mqttClientID[0] == 0)    sprintf_P(mqttClientID, PSTR("WLED-%*s"), 6, escapedMac.c_str() + 6);
@@ -655,7 +713,9 @@ void WLED::setup()
   #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DISABLE_BROWNOUT_DET)
   WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 1); //enable brownout detector
   #endif
+#ifndef PIXC_CONFIRM_ON_BROKER
   markOTAvalid();
+#endif  // ePixC confirms the image once it reaches the broker (pixc_connect_blink, D35)
 }
 
 void WLED::beginStrip()
@@ -683,16 +743,26 @@ void WLED::beginStrip()
   //   if a bootup preset is set, it will start at the default brightness except if "fade" transition is used, then it will still fade from black
   // there is no way to have LEDs off at boot and upon turn-on have them immediatel jump to a target brightness but users can use a playlist to do that
 
-  bri = 0; // start off black by default (on a fresh install this is overruled by briS as turnOnAtBoot is true)
-  if (turnOnAtBoot) {
-    bri = briS; // load startup brightness (set in UI), 0 is not allowed in UI
+#ifdef PIXC_LAN_AUTH
+  // ePixC: the light comes back as it was left, or Aurora when nothing was saved
+  // (pixc_last_state.h), never WLED's orange. With After a power cut on Last state, on/off and the
+  // brightness come back too, and the boot defaults below are skipped.
+  if (pixcRestoreLastState()) {
+  } else
+#endif
+  {
+    bri = 0; // start off black by default (on a fresh install this is overruled by briS as turnOnAtBoot is true)
+    if (turnOnAtBoot) {
+      bri = briS; // load startup brightness (set in UI), 0 is not allowed in UI
+    }
+    else briLast = briS; // go to startup brightness (set in UI) when turning on (can be overruled by a preset)
   }
-  else briLast = briS; // go to startup brightness (set in UI) when turning on (can be overruled by a preset)
   colorUpdated(CALL_MODE_INIT); // set bootup brightness immediately, do not send notification (brightness is also set for preset if used, useful for swipe etc.)
 
   if (bootPreset > 0) {
     applyPreset(bootPreset, CALL_MODE_INIT);
   }
+#ifndef PIXC_LAN_AUTH  // ePixC: the look came from pixcRestoreLastState() above
   else {
     // set color to warm welcoming orange (aka DEFAULT_COLOR) if no preset loaded (will fade to this color once turned on)
     colPri[0] = R(DEFAULT_COLOR);
@@ -700,6 +770,7 @@ void WLED::beginStrip()
     colPri[2] = B(DEFAULT_COLOR);
     colPri[3] = W(DEFAULT_COLOR);
   }
+#endif
 
   strip.setTransition(transitionDelayDefault);  // restore default transition time
   colorUpdated(CALL_MODE_INIT); // apply color & initiate transition, do not send notification
@@ -710,10 +781,31 @@ void WLED::initAP(bool resetAP)
   if (apBehavior == AP_BEHAVIOR_BUTTON_ONLY && !resetAP)
     return;
 
+#ifdef PIXC_LAN_AUTH
+  // Pairing v2 hotspot (audit S4/S16, D306): "ePixC-XXXX" from the MAC, so two lights in range are
+  // told apart, and the per-unit password from factory NVS, printed on the label as a Wi-Fi QR. No
+  // config value chooses either. A release unit with no factory password opens NO hotspot: it
+  // must never broadcast a guessable one (dev builds fall back to PIXC_DEV_AP_PSK).
+  {
+    // Factory NVS cannot change while running, so "no password" is decided once: handleConnection()
+    // calls initAP() on every loop pass while offline, and an NVS open each time stalls the LEDs.
+    static int8_t havePsk = -1;
+    if (havePsk == 0) return;
+    pixc::hotspotName(escapedMac.c_str(), apSSID, sizeof(apSSID));
+    if (!pixcFactoryApPsk(apPass, sizeof(apPass))) {
+      havePsk = 0;
+      DEBUG_PRINTLN(F("[ePixC] no factory hotspot password: hotspot stays off"));
+      return;
+    }
+    havePsk = 1;
+    apHide = 0;
+  }
+#else
   if (resetAP) {
     WLED_SET_AP_SSID();
     strcpy_P(apPass, PSTR(WLED_AP_PASS));
   }
+#endif
   DEBUG_PRINT(F("Opening access point "));
   DEBUG_PRINTLN(apSSID);
 
@@ -727,7 +819,19 @@ void WLED::initAP(bool resetAP)
   #endif
 
   WiFi.softAPConfig(IPAddress(4, 3, 2, 1), IPAddress(4, 3, 2, 1), IPAddress(255, 255, 255, 0));
+#if defined(PIXC_LAN_AUTH) && defined(CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT)
+  // ePixC: WPA2/WPA3 mixed (transition mode; founder, review 2026-11-10). When a phone joins with
+  // WPA3 (SAE), a passive listener who knows the label password can no longer decrypt the pairing.
+  // When it joins with WPA2-PSK (an old phone, or the app's Android join, which asks for a WPA2
+  // network), that listener still can, as before. The label QR (T:WPA) covers both. PMF is not
+  // required, so WPA2 phones without it still join; the cipher is CCMP only. Arduino's other
+  // defaults stay: 4 stations, no FTM.
+  // The IDF 4.4 framework has no SoftAP SAE (and its softAP() takes no auth mode), so that build
+  // stays WPA2. ci/checks/bootloader-rollback.py requires SAE for a release.
+  WiFi.softAP(apSSID, apPass, apChannel, apHide, 4, false, WIFI_AUTH_WPA2_WPA3_PSK);
+#else
   WiFi.softAP(apSSID, apPass, apChannel, apHide);
+#endif
   #ifdef ARDUINO_ARCH_ESP32
   DEBUG_PRINT(F("access point maxTxPower set to ")); DEBUG_PRINTLN(txPower);
   WiFi.setTxPower(wifi_power_t(txPower));
@@ -740,6 +844,7 @@ void WLED::initAP(bool resetAP)
     if (udpPort > 0 && udpPort != ntpLocalPort) {
       udpConnected = notifierUdp.begin(udpPort);
     }
+#ifndef PIXC_LAN_AUTH   // ePixC: only DDP is a realtime input - see handleNotifications() in udp.cpp
     if (udpRgbPort > 0 && udpRgbPort != ntpLocalPort && udpRgbPort != udpPort) {
       udpRgbConnected = rgbUdp.begin(udpRgbPort);
     }
@@ -747,10 +852,14 @@ void WLED::initAP(bool resetAP)
       udp2Connected = notifier2Udp.begin(udpPort2);
     }
     e131.begin(false, e131Port, e131Universe, E131_MAX_UNIVERSE_COUNT);
+#endif
     ddp.begin(false, DDP_DEFAULT_PORT);
 
     dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
     dnsServer.start(53, "*", WiFi.softAPIP());
+#ifdef PIXC_LAN_AUTH
+    pixcNetworksScanStart();  // the list GET /json/pixc/networks shows; refreshed on ?refresh=1
+#endif
   }
   apActive = true;
 }
@@ -784,8 +893,14 @@ void WLED::initConnection()
   // Reset mode to NULL to force a full STA mode transition, so that WiFi.mode(WIFI_STA) below actually applies the hostname (and TX power, etc.).
   // This is required on reconnects when mode is already WIFI_STA.
   DEBUG_PRINTLN(F("WiFi mode_null: driver teardown / re-init."));
+#ifdef PIXC_LAN_AUTH
+  if (apBehavior != AP_BEHAVIOR_ALWAYS) {  // ePixC: keep the unpaired setup hotspot up through station retries
+#endif
   WiFi.mode(WIFI_MODE_NULL);
   apActive = false;           // the AP is physically torn down by WIFI_MODE_NULL
+#ifdef PIXC_LAN_AUTH
+  }
+#endif
   delay(5);                   // give the WiFi stack time to complete the mode transition
   WiFi.setHostname(hostname);
 #endif
@@ -931,31 +1046,41 @@ void WLED::initInterfaces()
   if (aOtaEnabled) ArduinoOTA.begin();
 #endif
 
-  // Set up mDNS responder:
+#ifdef PIXC_LAN_AUTH
+  // ePixC LAN discovery (audit P3, pairing v2): `_pixc._tcp` on port 80 with TXT mac=<12 hex> and
+  // v=2, which the app browses for (app_config.dart lanService). It matches `mac` against the
+  // home's lights, then trusts the address only after a signed reply. Nothing else is advertised:
+  // no `_http`, no `_wled`. Cost: the IDF mDNS task (4 KB stack, CONFIG_MDNS_TASK_STACK_SIZE) and a
+  // few KB of heap for the service records - check free_heap in the health telemetry.
   if (strlen(cmDNS) > 0) {
-    // "end" must be called before "begin" is called a 2nd time
-    // see https://github.com/esp8266/Arduino/issues/7213
-    MDNS.end();
-    MDNS.begin(cmDNS);
-
-    DEBUG_PRINTLN(F("mDNS started"));
-    MDNS.addService("http", "tcp", 80);
-    MDNS.addService("wled", "tcp", 80);
-    MDNS.addServiceTxt("wled", "tcp", "mac", escapedMac.c_str());
+    MDNS.end();   // "end" before a second "begin", https://github.com/esp8266/Arduino/issues/7213
+    if (MDNS.begin(cmDNS)) {
+      MDNS.addService("pixc", "tcp", 80);
+      MDNS.addServiceTxt("pixc", "tcp", "mac", escapedMac.c_str());
+      MDNS.addServiceTxt("pixc", "tcp", "v", "2");
+      DEBUG_PRINTLN(F("mDNS started: _pixc._tcp"));
+    }
   }
+#endif
   server.begin();
 
   if (udpPort > 0 && udpPort != ntpLocalPort) {
     udpConnected = notifierUdp.begin(udpPort);
+#ifndef PIXC_LAN_AUTH   // ePixC: no Hyperion (19446) and no supplemental notifier/TPM2 port (65506)
     if (udpConnected && udpRgbPort != udpPort)
       udpRgbConnected = rgbUdp.begin(udpRgbPort);
     if (udpConnected && udpPort2 != udpPort && udpPort2 != udpRgbPort)
       udp2Connected = notifier2Udp.begin(udpPort2);
+#endif
   }
   if (ntpEnabled)
     ntpConnected = ntpUdp.begin(ntpLocalPort);
 
+#ifndef PIXC_LAN_AUTH
+  // ePixC: no E1.31 / Art-Net listener. Realtime input is DDP only, and like every realtime
+  // protocol it carries no credential.
   e131.begin(e131Multicast, e131Port, e131Universe, E131_MAX_UNIVERSE_COUNT);
+#endif
   ddp.begin(false, DDP_DEFAULT_PORT);
   reconnectHue();
   interfacesInited = true;
@@ -966,6 +1091,9 @@ void WLED::handleConnection()
 {
   static bool scanDone = true;
   static byte stacO = 0;
+#ifdef PIXC_LAN_AUTH
+  if (pixcJoinTesting()) return;  // the pairing test join owns the station until it reports
+#endif
   const unsigned long now = millis();
   #ifdef WLED_DEBUG
   const unsigned long nowS = now/1000;
@@ -1028,13 +1156,26 @@ void WLED::handleConnection()
       sendImprovStateResponse(0x03, true);
       improvActive = 2;
     }
+#ifdef PIXC_LAN_AUTH
+    // ePixC (D513, review 2026-11-10): once the setup hotspot is open, the next station attempt
+    // waits 120 s, not 18 s. Each attempt drops to WIFI_MODE_NULL (initConnection), which closes the
+    // hotspot, and the hotspot opens again 12 s later, so with 18 s it was up only 6 s in every 18 s
+    // and a phone's join or the app's scan often missed it. Now it is up about 108 s in every 120 s;
+    // a light whose router comes back reconnects up to 2 minutes later.
+    if (now - lastReconnectAttempt > ((stac) ? 300000 : (apActive ? 120000 : 18000)) && wifiConfigured) {
+#else
     if (now - lastReconnectAttempt > ((stac) ? 300000 : 18000) && wifiConfigured) {
+#endif
       if (improvActive == 2) improvActive = 3;
       DEBUG_PRINTF_P(PSTR("Last reconnect (%lus) too old (@ %lus).\n"), lastReconnectAttempt/1000, nowS);
       if (++selectedWiFi >= multiWiFi.size()) selectedWiFi = 0; // we couldn't connect, try with another network from the list
       initConnection();
     }
-    if (!apActive && now - lastReconnectAttempt > 12000 && (!wasConnected || apBehavior == AP_BEHAVIOR_NO_CONN)) {
+    if (!apActive && now - lastReconnectAttempt > 12000 && (!wasConnected || apBehavior == AP_BEHAVIOR_NO_CONN
+#ifdef PIXC_LAN_AUTH
+        || apBehavior == AP_BEHAVIOR_ALWAYS
+#endif
+        )) {
       if (!(apBehavior == AP_BEHAVIOR_TEMPORARY && now > WLED_AP_TIMEOUT)) {
         DEBUG_PRINTF_P(PSTR("Not connected AP (@ %lus).\n"), nowS);
         initAP();  // start AP only within first 5min

@@ -1,6 +1,6 @@
 {
   "name": "wled",
-  "version": "17.0.0-devV5",
+  "version": "17.0.1-pixc13",
   "description": "Tools for WLED project",
   "main": "tools/cdata.js",
   "directories": {
@@ -8,7 +8,7 @@
     "test": "test"
   },
   "scripts": {
-    "build": "node tools/cdata.js",
+    "build": "node tools/cdata.js --skip-html",
     "test": "node --test",
     "dev": "nodemon -e js,html,htm,css,png,jpg,gif,ico,js -w tools/ -w wled00/data/ -x node tools/cdata.js"
   },
