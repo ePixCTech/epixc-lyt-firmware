@@ -16,7 +16,7 @@ import os, re, sys
 
 ENV = sys.argv[1] if len(sys.argv) > 1 else "PixC_V1"
 # PixC_V1's custom_usermods (platformio_override.ini), by the folder of their object files.
-EXPECTED = ("pixc_connect_blink", "audioreactive")
+EXPECTED = ("pixc_connect_blink", "audioreactive_v1")
 mapfile = "build_output/map/%s.map" % ENV
 
 

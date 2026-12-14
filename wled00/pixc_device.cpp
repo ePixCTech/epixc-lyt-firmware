@@ -45,7 +45,7 @@ bool serialListening = false;
 void paintAll(uint32_t col, uint8_t b) {
   b = pixc::capBri(b, pixcBriMax);
   if (gammaCorrectBri) b = gamma8(b);
-  BusManager::setBrightness(scaledBri(b));
+  BusManager::setBrightness16(scaledBri16((uint16_t)b << 8));
   const unsigned n = strip.getLengthTotal();
   for (unsigned i = 0; i < n; i++) BusManager::setPixelColor(i, col);
   BusManager::show();
@@ -85,7 +85,7 @@ void buttonLoop() {
     case pixc::ButtonEvent::Cancel:
       DEBUG_PRINTLN(F("[ePixC] BOOT held 30 s: ignored"));
       amberHeld = false;
-      BusManager::setBrightness(scaledBri(strip.getBrightness()));
+      BusManager::setBrightness16(scaledBri16(strip.getBrightness16()));
       strip.resume();
       strip.trigger();
       break;
@@ -197,7 +197,7 @@ uint8_t pixcBriMax = pixc::kBriMaxNone;
 bool pixcSetBriMax(int cap) {
   if (!pixc::validBriMax(cap) || cap == pixcBriMax) return false;
   pixcBriMax = (uint8_t)cap;
-  BusManager::setBrightness(scaledBri(strip.getBrightness()));
+  BusManager::setBrightness16(scaledBri16(strip.getBrightness16()));
   strip.trigger();
   if (pixc::capState(bri, briLast, pixcBriMax)) stateUpdated(CALL_MODE_DIRECT_CHANGE);
   DEBUG_PRINTF("[ePixC] brightness cap %u\n", (unsigned)pixcBriMax);
@@ -276,9 +276,16 @@ PixcLedResult pixcLedTest() {
     uint8_t pins[OUTPUT_MAX_PINS] = {255, 255, 255, 255, 255};
     bus->getPins(pins);
     const uint8_t type = (bus->getType() & 0x7F) | (bus->isOffRefreshRequired() ? 0x80 : 0x00);
-    kept.emplace_back(type, pins, bus->getStart(), bus->getLength(), bus->getColorOrder(), bus->isReversed(),
-                      bus->skippedLeds(), bus->getAutoWhiteMode(), bus->getFrequency(), bus->getLEDCurrent(),
-                      bus->getMaxCurrent(), bus->getDriverType());
+    BusConfig bc(type, pins, bus->getStart(), bus->getLength());
+    bc.colorOrder = bus->getColorOrder();
+    bc.reversed = bus->isReversed();
+    bc.skipAmount = bus->skippedLeds();
+    bc.autoWhite = bus->getAutoWhiteMode();
+    bc.frequency = bus->getFrequency();
+    bc.milliAmpsPerLed = bus->getLEDCurrent();
+    bc.milliAmpsMax = bus->getMaxCurrent();
+    bc.driverType = bus->getDriverType();
+    kept.push_back(bc);
   }
   const bool aligned = strip.checkSegmentAlignment();
 
@@ -287,8 +294,12 @@ PixcLedResult pixcLedTest() {
   for (uint8_t k = 0; k < 2; k++) {
     busConfigs.clear();
     uint8_t pins[OUTPUT_MAX_PINS] = {kTestPins[k], 255, 255, 255, 255};
-    busConfigs.emplace_back(TYPE_WS2812_RGB, pins, 0, pixc::kTestLeds, COL_ORDER_GRB, false, 0,
-                            RGBW_MODE_MANUAL_ONLY, 0, LED_MILLIAMPS_DEFAULT, ABL_MILLIAMPS_DEFAULT, 0);
+    BusConfig bc(TYPE_WS2812_RGB, pins, 0, pixc::kTestLeds);
+    bc.colorOrder = COL_ORDER_GRB;
+    bc.autoWhite = RGBW_MODE_MANUAL_ONLY;
+    bc.milliAmpsPerLed = LED_MILLIAMPS_DEFAULT;
+    bc.milliAmpsMax = ABL_MILLIAMPS_DEFAULT;
+    busConfigs.push_back(bc);
     strip.finalizeInit();
     BusManager::setBrightness(255);
     Bus* bus = BusManager::getBus(0);
@@ -311,7 +322,7 @@ PixcLedResult pixcLedTest() {
   strip.finalizeInit();
   if (aligned) strip.makeAutoSegments();
   else strip.fixInvalidSegments();
-  BusManager::setBrightness(scaledBri(bri));
+  BusManager::setBrightness16(scaledBri16(bri << 8));
   strip.trigger();
 
   for (uint8_t k = 0; k < 2 && r.error == nullptr; k++) {

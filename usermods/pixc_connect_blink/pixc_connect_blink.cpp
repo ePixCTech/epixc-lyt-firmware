@@ -856,11 +856,17 @@ class PixcConnectBlink : public Usermod {
         if (bus == nullptr) break;
         uint8_t pins[OUTPUT_MAX_PINS] = {255, 255, 255, 255, 255};
         bus->getPins(pins);
-        uint8_t type = want->type | (bus->isOffRefreshRequired() ? 0x80 : 0x00);
-        busConfigs.emplace_back(type, pins, bus->getStart(), bus->getLength(),
-                                bus->getColorOrder(), bus->isReversed(), bus->skippedLeds(),
-                                want->autoWhite, bus->getFrequency(), bus->getLEDCurrent(),
-                                bus->getMaxCurrent(), bus->getDriverType());
+        BusConfig bc(want->type, pins, bus->getStart(), bus->getLength());
+        bc.colorOrder = bus->getColorOrder();
+        bc.reversed = bus->isReversed();
+        bc.skipAmount = bus->skippedLeds();
+        bc.autoWhite = want->autoWhite;
+        bc.frequency = bus->getFrequency();
+        bc.milliAmpsPerLed = bus->getLEDCurrent();
+        bc.milliAmpsMax = bus->getMaxCurrent();
+        bc.driverType = bus->getDriverType();
+        bc.refreshReq = bus->isOffRefreshRequired();
+        busConfigs.push_back(bc);
       }
       doInitBusses = true;
       _reannouncePending = true;
