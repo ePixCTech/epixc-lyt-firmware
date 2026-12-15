@@ -23,6 +23,7 @@
 # install the tools again too. PIO=<path to pio> uses another PlatformIO, and its home, instead.
 set -euo pipefail
 out="${1:?usage: ci/build.sh <out>}"
+mkdir -p "$out"
 cd "$(dirname "$0")/.."
 step() { printf '\n==> %s\n' "$1"; }
 ENV_NAME=PixC_V1
