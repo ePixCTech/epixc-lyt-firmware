@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../wled00/pixc_lan_auth.h"
+
 namespace pixc {
 
 enum class Topic : uint8_t { None, Cfg, Reset, Ota, Live, EnergyAck };
@@ -577,18 +579,52 @@ inline CertTime certTimeVerdict(int64_t validFrom, int64_t validTo, int64_t now,
   return CertTime::Ok;
 }
 
-constexpr uint32_t kRollbackAfterLoginMs = 15UL * 60 * 1000;
-constexpr uint32_t kRollbackWifiUpMs = 60UL * 60 * 1000;
-
 inline bool pullLoginOnConnect(bool haveLogin, bool onProbation, bool gotLoginThisBoot) {
   return !haveLogin || (onProbation && !gotLoginThisBoot);
 }
 
-inline bool rollbackDue(bool onProbation, bool brokerConnected, bool loginConfirmedThisBoot,
-                        uint32_t sinceLoginMs, uint32_t wifiUpMs) {
-  if (!onProbation || brokerConnected) return false;
-  if (loginConfirmedThisBoot && sinceLoginMs >= kRollbackAfterLoginMs) return true;
-  return wifiUpMs >= kRollbackWifiUpMs;
+constexpr uint32_t kBootJitterMaxMs = 3000;
+inline uint32_t bootJitterMs(bool loginThisBoot, uint32_t random) {
+  return loginThisBoot ? 0 : random % kBootJitterMaxMs;
+}
+
+constexpr uint32_t kConfirmAfterMs = 60UL * 1000;
+constexpr uint32_t kWifiJoinDeadlineMs = 10UL * 60 * 1000;
+constexpr uint32_t kConfirmHeapMin = 55000;
+
+enum class ImageVerdict : uint8_t { Wait, Confirm, Rollback };
+
+struct ImageHealth {
+  uint32_t uptimeMs;
+  bool ledShowing;
+  bool factoryOk;
+  bool otaKeyOk;
+  bool cryptoOk;
+  uint32_t freeHeap;
+  bool homeConfigured;
+  bool wifiUp;
+};
+
+inline ImageVerdict imageVerdict(const ImageHealth& h) {
+  if (h.uptimeMs < kConfirmAfterMs) return ImageVerdict::Wait;
+  if (!h.ledShowing || !h.factoryOk || !h.otaKeyOk || !h.cryptoOk || h.freeHeap < kConfirmHeapMin)
+    return ImageVerdict::Rollback;
+  if (h.homeConfigured && !h.wifiUp)
+    return h.uptimeMs < kWifiJoinDeadlineMs ? ImageVerdict::Wait : ImageVerdict::Rollback;
+  return ImageVerdict::Confirm;
+}
+
+inline bool hmacSelfTest() {
+  static const uint8_t key[20] = {0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+                                  0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b};
+  static const uint8_t want[32] = {0xb0, 0x34, 0x4c, 0x61, 0xd8, 0xdb, 0x38, 0x53, 0x5c, 0xa8, 0xaf,
+                                   0xce, 0xaf, 0x0b, 0xf1, 0x2b, 0x88, 0x1d, 0xc2, 0x00, 0xc9, 0x83,
+                                   0x3d, 0xa7, 0x26, 0xe9, 0x37, 0x6c, 0x2e, 0x32, 0xcf, 0xf7};
+  uint8_t got[32];
+  pixc::lan::HmacSha256 h(key, sizeof(key));
+  h.update("Hi There", 8);
+  h.finish(got);
+  return memcmp(got, want, sizeof(want)) == 0;
 }
 
 constexpr size_t kPanicTaskMax = 15;

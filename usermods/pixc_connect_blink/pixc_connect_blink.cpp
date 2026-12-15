@@ -253,6 +253,18 @@ const char* verifySignatureBytes(const uint8_t* sig, size_t sigLen, const uint8_
   return rc == 0 ? nullptr : pixc::ota_fail::kSigMismatch;
 }
 
+bool pixcLoginThisBoot = false;
+
+bool otaKeyParses() {
+  if (sizeof(PIXC_OTA_PUBKEY_PEM) <= 1) return false;
+  mbedtls_pk_context pk;
+  mbedtls_pk_init(&pk);
+  const bool ok = mbedtls_pk_parse_public_key(&pk, (const unsigned char*)PIXC_OTA_PUBKEY_PEM,
+                                              sizeof(PIXC_OTA_PUBKEY_PEM)) == 0;
+  mbedtls_pk_free(&pk);
+  return ok;
+}
+
 const char* verifySignature(const char* sigUrl, const uint8_t* digest) {
   if (sizeof(PIXC_OTA_PUBKEY_PEM) <= 1) return pixc::ota_fail::kNoSigningKey;
   if (sigUrl == nullptr || sigUrl[0] == 0) return pixc::ota_fail::kNoSigUrl;
@@ -526,9 +538,7 @@ class PixcConnectBlink : public Usermod {
     char _pendingHost[MQTT_MAX_SERVER_LEN + 1] = "";
     char _pendingUser[41] = "";
     uint16_t _pendingPort = 0;
-    unsigned long _confirmedAt = 0;
-    uint32_t _wifiUpMs = 0;
-    unsigned long _wifiTickAt = 0;
+    unsigned long _healthAt = 0;
     uint8_t _provisionAttempt = 0;
     unsigned long _nextProvisionAt = 0;
     pixc::LanKeyStep _handover = pixc::LanKeyStep::None;
@@ -1072,6 +1082,7 @@ class PixcConnectBlink : public Usermod {
     void applyProvision(const pixc_net::Result& r) {
       _provisionInFlight = false;
       _gotCredentialsThisBoot = true;
+      pixcLoginThisBoot = true;
       uint16_t port = r.port;
 #ifdef PIXC_DEV_FORCE_MQTT_PORT
       port = PIXC_DEV_FORCE_MQTT_PORT;
@@ -1130,7 +1141,7 @@ class PixcConnectBlink : public Usermod {
       _provWanted = false;
       _provisionAttempt = 0;
       _gotCredentialsThisBoot = true;
-      _confirmedAt = millis() ? millis() : 1;
+      pixcLoginThisBoot = true;
       strlcpy(mqttServer, _pendingHost, MQTT_MAX_SERVER_LEN + 1);
       mqttPort = _pendingPort;
       strlcpy(mqttUser, _pendingUser, sizeof(mqttUser));
@@ -1665,20 +1676,27 @@ class PixcConnectBlink : public Usermod {
       }
     }
 
-    void checkRollbackDeadline(unsigned long now) {
+    void checkImageHealth() {
       if (!_awaitingConfirm || _confirmed) return;
-      if (WiFi.status() == WL_CONNECTED) {
-        if (_wifiTickAt != 0) _wifiUpMs += (uint32_t)(now - _wifiTickAt);
-        _wifiTickAt = now ? now : 1;
-      } else {
-        _wifiTickAt = 0;
-      }
-      const bool loginConfirmed = _gotCredentialsThisBoot && _confirmedAt != 0;
-      if (!pixc::rollbackDue(true, WLED_MQTT_CONNECTED, loginConfirmed,
-                             loginConfirmed ? (uint32_t)(now - _confirmedAt) : 0, _wifiUpMs)) {
-        return;
-      }
-      DEBUG_PRINTLN(F("[ePixC] new image never reached the broker: rolling back"));
+      const unsigned long now = millis();
+      if (now - _healthAt < 1000) return;
+      _healthAt = now;
+      pixc::ImageHealth h = {};
+      const Bus* led = BusManager::getBus(0);
+      h.uptimeMs = now;
+      h.ledShowing = led != nullptr && led->isOk() && !led->isPlaceholder() && strip.getFps() > 0;
+      char psk[65] = "";
+      h.factoryOk = pixcFactoryHuid()[0] != 0 && pixcFactoryApPsk(psk, sizeof(psk));
+      memset(psk, 0, sizeof(psk));
+      h.otaKeyOk = otaKeyParses();
+      h.freeHeap = ESP.getFreeHeap();
+      h.cryptoOk = pixc::hmacSelfTest();
+      h.homeConfigured = !multiWiFi.empty() && multiWiFi[0].clientSSID[0] != 0;
+      h.wifiUp = WiFi.status() == WL_CONNECTED;
+      const pixc::ImageVerdict v = pixc::imageVerdict(h);
+      if (v == pixc::ImageVerdict::Confirm) { confirmImageIfPending(); return; }
+      if (v == pixc::ImageVerdict::Wait) return;
+      DEBUG_PRINTLN(F("[ePixC] new image failed its health check: rolling back"));
       _confirmed = true;
       esp_ota_mark_app_invalid_rollback_and_reboot();
     }
@@ -1704,8 +1722,6 @@ class PixcConnectBlink : public Usermod {
         snprintf(extra, sizeof(extra), "\"uptime\":%lu", (unsigned long)(millis() / 1000));
         publishEvent("reconnect", extra);
       }
-
-      confirmImageIfPending();
 
       if (mqtt != nullptr) {
         String base = mqttDeviceTopic;
@@ -1806,7 +1822,7 @@ class PixcConnectBlink : public Usermod {
 #ifdef PIXC_LAN_AUTH
       pixcLanLoop();
 #endif
-      checkRollbackDeadline(now);
+      checkImageHealth();
       pixcLastStateLoop(_look != Look::None);
       drainNetResults(now);
       if (_rebootAt != 0 && (long)(now - _rebootAt) >= 0) { _rebootAt = 0; doReboot = true; }

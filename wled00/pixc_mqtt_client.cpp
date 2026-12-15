@@ -10,6 +10,8 @@
 static constexpr uint16_t kMqttsPort = 8883;
 static constexpr uint16_t kMqttWssPort = 443;
 
+extern bool pixcLoginThisBoot;
+
 PixcMqttClient& PixcMqttClient::setServer(const char* host, uint16_t port) {
   if (_host != host || _port != port) {
     _host = host;
@@ -281,9 +283,12 @@ void PixcMqttClient::connect() {
   if (_client == nullptr) {
     if (!_bootJitterDone) {
       _bootJitterDone = true;
-      _reconnectDue = true;
-      _nextAttemptAt = millis() + esp_random() % 3000;
-      return;
+      const uint32_t jitter = pixc::bootJitterMs(pixcLoginThisBoot, esp_random());
+      if (jitter > 0) {
+        _reconnectDue = true;
+        _nextAttemptAt = millis() + jitter;
+        return;
+      }
     }
     if (!start()) scheduleReconnect();
     return;

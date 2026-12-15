@@ -440,6 +440,9 @@ static void testMqttDue() {
   CHECK(pixc::mqttDue(true, false, false, true, 5) == MqttDue::Wait);
   CHECK(pixc::mqttDue(true, true, true, true, 5) == MqttDue::Wait);
   CHECK(pixc::mqttDue(false, false, false, false, 5) == MqttDue::Wait);
+  CHECK(pixc::bootJitterMs(true, 2999) == 0);
+  CHECK(pixc::bootJitterMs(false, 2999) == 2999);
+  CHECK(pixc::bootJitterMs(false, 3000) == 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -851,23 +854,38 @@ static void testProbation() {
   CHECK(!pixc::pullLoginOnConnect(true, true, true));      // already pulled this boot
   CHECK(!pixc::pullLoginOnConnect(true, false, true));
 
-  // Not on probation, or on the broker: never.
-  CHECK(!pixc::rollbackDue(false, false, true, 999 * min, 999 * min));
-  CHECK(!pixc::rollbackDue(true, true, true, 999 * min, 999 * min));
-  // A login confirmed this boot: 15 minutes after it, not before.
-  CHECK(!pixc::rollbackDue(true, false, true, 15 * min - 1, 20 * min));
-  CHECK(pixc::rollbackDue(true, false, true, 15 * min, 20 * min));
-  CHECK(pixc::rollbackDue(true, false, true, pixc::kRollbackAfterLoginMs, 0));
-  // No login this boot (the HTTPS path is broken too): the old rule never started; the backstop
-  // reverts after 60 minutes of Wi-Fi uptime, and not before.
-  CHECK(!pixc::rollbackDue(true, false, false, 999 * min, 60 * min - 1));
-  CHECK(pixc::rollbackDue(true, false, false, 0, 60 * min));
-  CHECK(pixc::rollbackDue(true, false, false, 0, pixc::kRollbackWifiUpMs + 1));
-  // A login confirmed only lately: the backstop still applies at 60 minutes of Wi-Fi.
-  CHECK(pixc::rollbackDue(true, false, true, 1 * min, 60 * min));
-  CHECK(!pixc::rollbackDue(true, false, true, 1 * min, 59 * min));
-  // The broker reached at the last moment wins over both.
-  CHECK(!pixc::rollbackDue(true, true, false, 0, 61 * min));
+  using H = pixc::ImageHealth;
+  using V = pixc::ImageVerdict;
+  H good = {};
+  good.uptimeMs = 60000;
+  good.ledShowing = good.factoryOk = good.otaKeyOk = good.cryptoOk = true;
+  good.freeHeap = 120000;
+  good.homeConfigured = good.wifiUp = true;
+  struct Row { const char* name; H h; V want; };
+  auto with = [&](auto f) { H h = good; f(h); return h; };
+  const Row rows[] = {
+    {"all good at 60 s", good, V::Confirm},
+    {"all good, broker never reached", with([](H& h) { h.uptimeMs = 60 * min; }), V::Confirm},
+    {"59.9 s after boot", with([](H& h) { h.uptimeMs = 60 * 1000 - 1; }), V::Wait},
+    {"LEDs not showing", with([](H& h) { h.ledShowing = false; }), V::Rollback},
+    {"factory data unreadable", with([](H& h) { h.factoryOk = false; }), V::Rollback},
+    {"OTA public key does not parse", with([](H& h) { h.otaKeyOk = false; }), V::Rollback},
+    {"RFC 4231 case 1 fails", with([](H& h) { h.cryptoOk = false; }), V::Rollback},
+    {"heap 54999", with([](H& h) { h.freeHeap = 54999; }), V::Rollback},
+    {"heap 55000", with([](H& h) { h.freeHeap = 55000; }), V::Confirm},
+    {"no home network, Wi-Fi down", with([](H& h) { h.homeConfigured = false; h.wifiUp = false; }), V::Confirm},
+    {"home Wi-Fi down at 5 min", with([](H& h) { h.wifiUp = false; h.uptimeMs = 5 * min; }), V::Wait},
+    {"home Wi-Fi back at 5 min", with([](H& h) { h.uptimeMs = 5 * min; }), V::Confirm},
+    {"home Wi-Fi down at 10 min", with([](H& h) { h.wifiUp = false; h.uptimeMs = 10 * min; }), V::Rollback},
+    {"health fails and Wi-Fi down, before 10 min", with([](H& h) { h.ledShowing = false; h.wifiUp = false; }), V::Rollback},
+  };
+  for (const Row& r : rows) {
+    if (pixc::imageVerdict(r.h) != r.want) {
+      std::fprintf(stderr, "imageVerdict row '%s'\n", r.name);
+      CHECK(false);
+    }
+  }
+  CHECK(pixc::hmacSelfTest());
 }
 
 // ---------------------------------------------------------------------------------------------
