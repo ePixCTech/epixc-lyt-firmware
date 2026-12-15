@@ -943,7 +943,7 @@ void initServer()
 
 #ifdef PIXC_LAN_AUTH
     if (apActive) {
-      request->send(200, FPSTR(CONTENT_TYPE_HTML), F("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>ePixC</title></head><body><p>This is the setup Wi-Fi of your ePixC light. Go back to the ePixC app.</p></body></html>"));
+      request->send(200, FPSTR(CONTENT_TYPE_HTML), F("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>ePixC</title></head><body><p style=\"font-size:1.25rem\">This is the setup Wi-Fi of your Lyt controller. Go back to the ePixC app.</p></body></html>"));
       return;
     }
     // No CORS preflight (S14), and no legacy /win query API: it reached handleSet() - a full state
