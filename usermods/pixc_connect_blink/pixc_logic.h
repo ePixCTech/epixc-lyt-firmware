@@ -116,6 +116,13 @@ inline ReconnectWait mqttReconnectWait(uint8_t attempt, bool lastWasRefusal, uin
   return {backoffWithJitter(attempt, baseMs, maxMs, rnd), true};
 }
 
+enum class MqttDue : uint8_t { Wait, Start, Reconnect };
+inline MqttDue mqttDue(bool haveClient, bool started, bool connected, bool reconnectDue, int32_t sinceDueMs) {
+  if (connected || !reconnectDue || sinceDueMs < 0) return MqttDue::Wait;
+  if (!haveClient) return MqttDue::Start;
+  return started ? MqttDue::Reconnect : MqttDue::Wait;
+}
+
 inline size_t jsonEscape(const char* in, char* out, size_t cap) {
   if (out == nullptr || cap == 0) return 0;
   size_t o = 0;

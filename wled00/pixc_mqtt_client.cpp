@@ -191,9 +191,18 @@ void PixcMqttClient::loop() {
       free(ev);
     }
   }
-  if (_started && !_connected && _reconnectDue && (int32_t)(millis() - _nextAttemptAt) >= 0) {
-    if (esp_mqtt_client_reconnect(_client) == ESP_OK) _reconnectDue = false;
-    else _nextAttemptAt = millis() + 1000;
+  switch (pixc::mqttDue(_client != nullptr, _started, _connected, _reconnectDue,
+                        (int32_t)(millis() - _nextAttemptAt))) {
+    case pixc::MqttDue::Start:
+      _reconnectDue = false;
+      if (!start()) scheduleReconnect();
+      break;
+    case pixc::MqttDue::Reconnect:
+      if (esp_mqtt_client_reconnect(_client) == ESP_OK) _reconnectDue = false;
+      else _nextAttemptAt = millis() + 1000;
+      break;
+    case pixc::MqttDue::Wait:
+      break;
   }
 }
 

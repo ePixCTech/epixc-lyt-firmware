@@ -432,6 +432,16 @@ static void testLoginRefusalRetry() {
   CHECK(w.backoffStep && w.ms == 150000);
 }
 
+static void testMqttDue() {
+  using pixc::MqttDue;
+  CHECK(pixc::mqttDue(false, false, false, true, 0) == MqttDue::Start);
+  CHECK(pixc::mqttDue(false, false, false, true, -1) == MqttDue::Wait);
+  CHECK(pixc::mqttDue(true, true, false, true, 5) == MqttDue::Reconnect);
+  CHECK(pixc::mqttDue(true, false, false, true, 5) == MqttDue::Wait);
+  CHECK(pixc::mqttDue(true, true, true, true, 5) == MqttDue::Wait);
+  CHECK(pixc::mqttDue(false, false, false, false, 5) == MqttDue::Wait);
+}
+
 // ---------------------------------------------------------------------------------------------
 // C2: the SSID in the health JSON is escaped.
 // ---------------------------------------------------------------------------------------------
@@ -1063,6 +1073,7 @@ static void testLanKeyHandover() {
 }
 
 int main() {
+  testMqttDue();
   testLanKeyHandover();
   testBriMax();
   testProbation();
