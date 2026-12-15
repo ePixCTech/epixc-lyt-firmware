@@ -11,6 +11,7 @@
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <mutex>
 #include <nvs_flash.h>
 #include <soc/rtc_cntl_reg.h>
 
@@ -193,7 +194,8 @@ bool pixcFactoryApPsk(char* out, size_t cap) {
 }
 
 const char* pixcBootId() {
-  if (bootId[0] == 0) snprintf(bootId, sizeof(bootId), "%08x", (unsigned)esp_random());
+  static std::once_flag once;
+  std::call_once(once, [] { snprintf(bootId, sizeof(bootId), "%08x", (unsigned)esp_random()); });
   return bootId;
 }
 
