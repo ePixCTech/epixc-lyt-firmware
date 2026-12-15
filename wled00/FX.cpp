@@ -5150,7 +5150,7 @@ static void mode_morsecode(void) {
   // Get the text to display
   char text[WLED_MAX_SEGNAME_LEN+1];
   if (SEGMENT.name && *SEGMENT.name) strlcpy(text, SEGMENT.name, sizeof(text));
-  else strcpy_P(text, PSTR("I Love WLED!"));
+  else strcpy_P(text, PSTR("I Love Lyt!"));
 
   // 16-bit hash of text + option flags decides whether to rebuild the pattern
   uint16_t hash = SEGMENT.check2 | (SEGMENT.check3 << 1);
