@@ -2041,9 +2041,9 @@ class AudioReactive : public Usermod {
       pinArray.add(mclkPin);
 
       JsonObject cfg = top.createNestedObject(FPSTR(_config));
-      cfg[F("squelch")] = soundSquelch;
-      cfg[F("gain")] = sampleGain;
-      cfg[F("AGC")] = soundAgc;
+      cfg[F("squelch")] = micLeased ? micSaved[1] : soundSquelch;
+      cfg[F("gain")] = micLeased ? micSaved[2] : sampleGain;
+      cfg[F("AGC")] = micLeased ? micSaved[0] : soundAgc;
 
       JsonObject freqScale = top.createNestedObject(FPSTR(_frequency));
       freqScale[F("scale")] = FFTScalingMode;
@@ -2056,7 +2056,11 @@ class AudioReactive : public Usermod {
 
       JsonObject sync = top.createNestedObject("sync");
       sync["port"] = audioSyncPort;
+#ifdef ARDUINO_ARCH_ESP32
+      sync["mode"] = micLeased ? micSaved[3] : audioSyncEnabled;
+#else
       sync["mode"] = audioSyncEnabled;
+#endif
     }
 
 
@@ -2139,6 +2143,9 @@ class AudioReactive : public Usermod {
           if ((oldDMType != dmType) && (dmType == 0)) errorFlag = ERR_POWEROFF_NEEDED;  // changing to analog mic requires power cycle
         #endif
       } // else setup() will create palettes
+#ifdef ARDUINO_ARCH_ESP32
+      if (micLeased) micSnapshot();
+#endif
       return configComplete;
     }
 
