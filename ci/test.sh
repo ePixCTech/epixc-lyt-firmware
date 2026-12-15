@@ -10,6 +10,7 @@ step "host tests (test/pixc)";                     bash test/pixc/run.sh
 step "claims still match the code they point at";  python3 tools/claims_evidence.py
 step "the retired product name";                   python3 scripts/brand-check.py
 step "the pinned CA roots";                        python3 ci/checks/ca-roots.py
+step "the partition table holds the expected offsets"; python3 ci/checks/partition-table.py tools/WLED_ESP32_8MB_epixc.csv
 step "the LED ceiling";                            ci/checks/abl-ceiling.sh
 step "the settings PIN stays dead";                ci/checks/pin-gated.sh
 step "factory provision removes its NVS image";    python3 - tools/factory_provision.py <<'PY'
