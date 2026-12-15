@@ -8,7 +8,7 @@ EXPECTED = {
     "app0": ("app", "ota_0", 0x10000, 0x300000),
     "app1": ("app", "ota_1", 0x310000, 0x300000),
     "spiffs": ("data", "spiffs", 0x610000, 0x1D8000),
-    "esp_secure_cert": ("data", "esp_secure_cert", 0x7E8000, 0x2000),
+    "esp_secure_cert": ("0x3F", "", 0x7E8000, 0x2000),
     "fctry": ("data", "nvs", 0x7EA000, 0x6000),
     "coredump": ("data", "coredump", 0x7F0000, 0x10000),
 }
