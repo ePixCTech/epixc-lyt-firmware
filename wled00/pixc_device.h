@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 void pixcRequestFactoryReset(const char* why);
 bool pixcFactoryResetPending();
@@ -35,7 +36,9 @@ struct PixcLedResult {
   float fpsDt1, fpsDt2;
   uint32_t frameUs;
   const char* error;
+  const char* driver;
 };
 PixcLedResult pixcLedTest();
+inline bool pixcLedDriverOk(const char* driver) { return driver != nullptr && strcmp(driver, "BitBang") != 0; }
 
 [[noreturn]] void pixcRestartToDownload();

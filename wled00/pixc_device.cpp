@@ -272,7 +272,7 @@ uint32_t timeOutput(Bus* bus) {
 
 PixcLedResult pixcLedTest() {
   static char error[48];
-  PixcLedResult r = {false, 0.0f, 0.0f, 0, nullptr};
+  PixcLedResult r = {false, 0.0f, 0.0f, 0, nullptr, nullptr};
   if (doInitBusses) { r.error = "LED settings are being changed"; return r; }
 
   std::vector<BusConfig> kept;
@@ -298,6 +298,7 @@ PixcLedResult pixcLedTest() {
 
   uint32_t us[2] = {0, 0};
   bool started[2] = {false, false};
+  const char* driver[2] = {nullptr, nullptr};
   for (uint8_t k = 0; k < 2; k++) {
     busConfigs.clear();
     uint8_t pins[OUTPUT_MAX_PINS] = {kTestPins[k], 255, 255, 255, 255};
@@ -315,6 +316,9 @@ PixcLedResult pixcLedTest() {
     if (bus == nullptr || !bus->isOk() || bus->isPlaceholder() || got[0] != kTestPins[k] ||
         bus->getLength() != pixc::kTestLeds) continue;
     started[k] = true;
+    const uint8_t type = bus->getDriverType();
+    driver[k] = type == BUSDRV_RMT ? "RMT" : type == BUSDRV_PARHW ? "PAR" : "BitBang";
+    r.driver = driver[k];
     us[k] = timeOutput(bus);
     for (unsigned i = 0; i < bus->getLength(); i++) bus->setPixelColor(i, 0);
     bus->show();
@@ -335,6 +339,7 @@ PixcLedResult pixcLedTest() {
   for (uint8_t k = 0; k < 2 && r.error == nullptr; k++) {
     const float fps = k == 0 ? r.fpsDt1 : r.fpsDt2;
     if (!started[k]) snprintf(error, sizeof(error), "DT%u (GPIO%u) did not start", k + 1u, (unsigned)kTestPins[k]);
+    else if (!pixcLedDriverOk(driver[k])) snprintf(error, sizeof(error), "DT%u (GPIO%u) on bit-bang", k + 1u, (unsigned)kTestPins[k]);
     else if (!pixc::ledFpsPasses(fps)) snprintf(error, sizeof(error), "DT%u (GPIO%u) at %.1f fps", k + 1u, (unsigned)kTestPins[k], fps);
     else continue;
     r.error = error;

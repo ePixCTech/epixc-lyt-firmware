@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 
+#include "pixc_device.h"
 #include "pixc_logic.h"
 #include "src/dependencies/json/ArduinoJson-v6.h"
 
@@ -210,6 +211,11 @@ void testVerdicts() {
   CHECK(wire > 100.0f && wire < 112.0f && pixc::ledFpsPasses(wire));
   CHECK(pixc::framesPerSecond(60, 0) == 0.0f);
   CHECK(pixc::framesPerSecond(60, 1000000) == 60.0f);
+
+  CHECK(pixcLedDriverOk("RMT"));
+  CHECK(pixcLedDriverOk("PAR"));
+  CHECK(!pixcLedDriverOk("BitBang"));                    // the silent fallback: not the hardware driver
+  CHECK(!pixcLedDriverOk(nullptr));                      // no driver reported
 }
 
 // Runs the button through a timeline: the level (pressed) from `from` to `to`, a tick every `step` ms.

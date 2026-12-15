@@ -1082,7 +1082,7 @@ class PixcConnectBlink : public Usermod {
     void applyProvision(const pixc_net::Result& r) {
       _provisionInFlight = false;
       _gotCredentialsThisBoot = true;
-      pixcLoginThisBoot = true;
+      pixc_net::pixcLoginThisBoot = true;
       uint16_t port = r.port;
 #ifdef PIXC_DEV_FORCE_MQTT_PORT
       port = PIXC_DEV_FORCE_MQTT_PORT;
@@ -1141,7 +1141,7 @@ class PixcConnectBlink : public Usermod {
       _provWanted = false;
       _provisionAttempt = 0;
       _gotCredentialsThisBoot = true;
-      pixcLoginThisBoot = true;
+      pixc_net::pixcLoginThisBoot = true;
       strlcpy(mqttServer, _pendingHost, MQTT_MAX_SERVER_LEN + 1);
       mqttPort = _pendingPort;
       strlcpy(mqttUser, _pendingUser, sizeof(mqttUser));
@@ -1379,9 +1379,9 @@ class PixcConnectBlink : public Usermod {
         const unsigned long t0 = millis();
         const PixcLedResult led = pixcLedTest();
         char buf[384];
-        snprintf(buf, sizeof(buf), "{\"check\":\"led\",\"ok\":%s,\"ms\":%lu,\"fps_dt1\":%.1f,\"fps_dt2\":%.1f,\"frame_us\":%u%s%s%s}",
+        snprintf(buf, sizeof(buf), "{\"check\":\"led\",\"ok\":%s,\"ms\":%lu,\"fps_dt1\":%.1f,\"fps_dt2\":%.1f,\"frame_us\":%u,\"led_driver\":\"%s\"%s%s%s}",
                  led.ok ? "true" : "false", millis() - t0, (double)led.fpsDt1, (double)led.fpsDt2, (unsigned)led.frameUs,
-                 led.error ? ",\"error\":\"" : "", led.error ? led.error : "", led.error ? "\"" : "");
+                 led.driver ? led.driver : "", led.error ? ",\"error\":\"" : "", led.error ? led.error : "", led.error ? "\"" : "");
         answer(buf);
         checkDone("led", led.ok);
         char h[kIdJson], r[kIdJson];
@@ -1688,7 +1688,7 @@ class PixcConnectBlink : public Usermod {
       char psk[65] = "";
       h.factoryOk = pixcFactoryHuid()[0] != 0 && pixcFactoryApPsk(psk, sizeof(psk));
       memset(psk, 0, sizeof(psk));
-      h.otaKeyOk = otaKeyParses();
+      h.otaKeyOk = pixc_net::otaKeyParses();
       h.freeHeap = ESP.getFreeHeap();
       h.cryptoOk = pixc::hmacSelfTest();
       h.homeConfigured = !multiWiFi.empty() && multiWiFi[0].clientSSID[0] != 0;

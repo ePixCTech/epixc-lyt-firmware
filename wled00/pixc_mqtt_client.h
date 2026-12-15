@@ -9,6 +9,10 @@
 
 #include <functional>
 
+namespace pixc_net {
+extern bool pixcLoginThisBoot;
+}
+
 struct AsyncMqttClientMessageProperties {
   uint8_t qos = 0;
   bool dup = false;
