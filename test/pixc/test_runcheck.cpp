@@ -215,7 +215,7 @@ void testVerdicts() {
 // Runs the button through a timeline: the level (pressed) from `from` to `to`, a tick every `step` ms.
 struct ButtonRun {
   pixc::BootButton b;
-  int amber = 0, cancel = 0, reset = 0;
+  int amber = 0, cancel = 0, reset = 0, toggle = 0;
   uint32_t lastEventAt = 0;
   pixc::ButtonEvent last = pixc::ButtonEvent::None;
   void run(uint32_t from, uint32_t to, bool pressed, uint32_t step = 10) {
@@ -227,6 +227,7 @@ struct ButtonRun {
       if (e == pixc::ButtonEvent::Amber) amber++;
       if (e == pixc::ButtonEvent::Cancel) cancel++;
       if (e == pixc::ButtonEvent::Reset) reset++;
+      if (e == pixc::ButtonEvent::Toggle) toggle++;
     }
   }
 };
@@ -244,16 +245,28 @@ void testBootButton() {
     r.run(16000, 60000, true);                           // the reset is under way: nothing more
     CHECK(r.amber == 1 && r.reset == 1);
   }
-  {  // A short press does nothing; the next long one still works.
+  {  // A short press toggles once, and the next long one still works.
     ButtonRun r;
     r.run(0, 3000, false);
     r.run(3000, 12999, true);
     r.run(12999, 14000, false);
-    CHECK(r.amber == 0 && r.reset == 0);
+    CHECK(r.toggle == 1 && r.amber == 0 && r.reset == 0);
     r.run(14000, 24100, true);
-    CHECK(r.amber == 1);
+    CHECK(r.amber == 1 && r.toggle == 1);
     r.run(24100, 25000, false);
-    CHECK(r.reset == 1);
+    CHECK(r.reset == 1 && r.toggle == 1);                // a long hold never toggles on release
+  }
+  {  // Boot: a level at power-on, or a bounce under 50 ms, is not a press.
+    ButtonRun r;
+    r.run(0, 5000, true);                                // held through boot: waits for release
+    r.run(5000, 6000, false);
+    CHECK(r.toggle == 0 && r.amber == 0 && r.reset == 0);
+    r.run(6000, 6020, true);                             // 20 ms bounce
+    r.run(6020, 7000, false);
+    CHECK(r.toggle == 0);
+    r.run(7000, 8000, true);
+    r.run(8000, 9000, false);
+    CHECK(r.toggle == 1);
   }
   {  // Held 30 s or more: the amber ends and nothing is wiped, on release or after.
     ButtonRun r;

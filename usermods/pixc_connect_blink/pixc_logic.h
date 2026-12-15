@@ -879,7 +879,7 @@ constexpr uint32_t kButtonHoldMs = 10000;
 constexpr uint32_t kButtonMaxHoldMs = 30000;
 constexpr uint32_t kButtonDebounceMs = 50;
 
-enum class ButtonEvent : uint8_t { None, Amber, Cancel, Reset };
+enum class ButtonEvent : uint8_t { None, Toggle, Amber, Cancel, Reset };
 
 class BootButton {
  public:
@@ -900,7 +900,10 @@ class BootButton {
         if (_level) { _phase = Phase::Held; _pressAt = _levelSince; }
         return ButtonEvent::None;
       case Phase::Held:
-        if (!_level) { _phase = Phase::Idle; return ButtonEvent::None; }
+        if (!_level) {
+          _phase = Phase::Idle;
+          return _levelSince - _pressAt < kButtonHoldMs ? ButtonEvent::Toggle : ButtonEvent::None;
+        }
         if (_raw && nowMs - _pressAt >= kButtonHoldMs) { _phase = Phase::Amber; return ButtonEvent::Amber; }
         return ButtonEvent::None;
       case Phase::Amber:

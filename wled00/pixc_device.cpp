@@ -78,6 +78,10 @@ void buttonLoop() {
   if (!buttonReady || resetPending) return;
   const uint32_t now = millis();
   switch (bootButton.tick(now, digitalRead(kBootButtonPin) == LOW)) {
+    case pixc::ButtonEvent::Toggle:
+      toggleOnOff();
+      stateUpdated(CALL_MODE_BUTTON);
+      break;
     case pixc::ButtonEvent::Amber:
       DEBUG_PRINTLN(F("[ePixC] BOOT held 10 s: release to reset"));
       amberHeld = true;
