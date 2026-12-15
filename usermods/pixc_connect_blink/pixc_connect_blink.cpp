@@ -1684,7 +1684,7 @@ class PixcConnectBlink : public Usermod {
       pixc::ImageHealth h = {};
       const Bus* led = BusManager::getBus(0);
       h.uptimeMs = now;
-      h.ledShowing = led != nullptr && led->isOk() && !led->isPlaceholder() && strip.getFps() > 0;
+      h.ledShowing = led != nullptr && led->isOk() && !led->isPlaceholder() && (offMode || strip.getFps() > 0);
       char psk[65] = "";
       h.factoryOk = pixcFactoryHuid()[0] != 0 && pixcFactoryApPsk(psk, sizeof(psk));
       memset(psk, 0, sizeof(psk));
