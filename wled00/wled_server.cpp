@@ -942,6 +942,10 @@ void initServer()
     #endif
 
 #ifdef PIXC_LAN_AUTH
+    if (apActive) {
+      request->send(200, FPSTR(CONTENT_TYPE_HTML), F("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>ePixC</title></head><body><p>This is the setup Wi-Fi of your ePixC light. Go back to the ePixC app.</p></body></html>"));
+      return;
+    }
     // No CORS preflight (S14), and no legacy /win query API: it reached handleSet() - a full state
     // write - through this not-found handler, and ePixC's clients use the signed JSON API only.
     request->send(404, FPSTR(CONTENT_TYPE_PLAIN), F("Not found"));

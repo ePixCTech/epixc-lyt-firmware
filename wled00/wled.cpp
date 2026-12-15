@@ -764,13 +764,7 @@ void WLED::initAP(bool resetAP)
     return;
 
 #ifdef PIXC_LAN_AUTH
-  // Pairing v2 hotspot (audit S4/S16, D306): "ePixC-XXXX" from the MAC, so two lights in range are
-  // told apart, and the per-unit password from factory NVS, printed on the label as a Wi-Fi QR. No
-  // config value chooses either. A release unit with no factory password opens NO hotspot: it
-  // must never broadcast a guessable one (dev builds fall back to PIXC_DEV_AP_PSK).
   {
-    // Factory NVS cannot change while running, so "no password" is decided once: handleConnection()
-    // calls initAP() on every loop pass while offline, and an NVS open each time stalls the LEDs.
     static int8_t havePsk = -1;
     if (havePsk == 0) return;
     pixc::hotspotName(escapedMac.c_str(), apSSID, sizeof(apSSID));
