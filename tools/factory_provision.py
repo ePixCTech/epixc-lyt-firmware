@@ -9,7 +9,7 @@ this password; a release build with no factory password opens no hotspot at all.
 keeps `pixc_fac`, so the printed label stays valid for the life of the unit.
 
 It also writes the board's identity beside it (vault: 08-Codebase/Board runcheck, 1), which the
-firmware reports and its runcheck checks: `huid`, "EPX-" and the factory MAC in upper case, and with
+firmware reports and its runcheck checks: `huid`, the PCB QR text given by --huid (PIXC_...), and with
 --hw-rev, `hw_rev`, the board revision ("H01-E1"). The production line's Writer writes the same keys.
 
 This tool:
@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--port", help="serial port of the unit (to read its MAC and flash)")
     ap.add_argument("--mac", help="12 hex digits, instead of reading it from --port")
     ap.add_argument("--psk", help="use this password instead of drawing one (re-labelling only)")
+    ap.add_argument("--huid", required=True, help="the PCB QR text, e.g. PIXC_H01_REVE1_1025_5xt2x_0022")
     ap.add_argument("--hw-rev", help="the board revision, H + two digits + - + letter + digit (H01-E1)")
     ap.add_argument("--out", help="where to write the NVS image (default: a temp file)")
     ap.add_argument("--no-flash", action="store_true", help="build and print only")
@@ -105,7 +106,9 @@ def main():
     if not (8 <= len(psk) <= 63) or not all(0x20 <= ord(c) <= 0x7e for c in psk):
         sys.exit("password must be 8-63 printable ASCII characters (WPA2)")
     ssid = hotspot_name(mac)
-    huid = "EPX-" + mac.upper()
+    huid = args.huid
+    if not re.fullmatch(r"PIXC_[!#-\[\]-~]{1,59}", huid):
+        sys.exit("--huid must start PIXC_, be 6-64 printable ASCII characters, with no double quote or backslash")
     if args.hw_rev and not re.fullmatch(r"H[0-9]{2}-[A-Z][0-9]", args.hw_rev):
         sys.exit("--hw-rev must look like H01-E1")
     if not args.hw_rev:

@@ -17,23 +17,22 @@ namespace {
 
 void testIdentity() {
   const uint8_t mac[6] = {0x80, 0xb5, 0x4e, 0xcf, 0x49, 0x40};
-  char huid[pixc::kHuidLen + 1];
-  pixc::huidFromMac(mac, huid, sizeof(huid));
-  CHECK(std::strcmp(huid, "EPX-80B54ECF4940") == 0);
   char hex[13];
   pixc::macHex(mac, hex, sizeof(hex));
   CHECK(std::strcmp(hex, "80b54ecf4940") == 0);
-  char small[8] = "x";
-  pixc::huidFromMac(mac, small, sizeof(small));   // too small: empty, never cut
-  CHECK(small[0] == 0);
 
-  CHECK(pixc::validHuid("EPX-80B54ECF4940"));
-  CHECK(!pixc::validHuid("EPX-80b54ecf4940"));     // upper case only, as the Writer writes it
-  CHECK(!pixc::validHuid("EPX-80B54ECF494"));
-  CHECK(!pixc::validHuid("EPX-80B54ECF49400"));
-  CHECK(!pixc::validHuid("epx-80B54ECF4940"));
-  CHECK(!pixc::validHuid("EPX80B54ECF49400"));
-  CHECK(!pixc::validHuid("EPX-80B54ECF494G"));
+  CHECK(pixc::validHuid("PIXC_H01_REVE1_1025_5xt2x_0022"));
+  CHECK(pixc::validHuid("PIXC_A"));
+  CHECK(pixc::validHuid(("PIXC_" + std::string(59, 'x')).c_str()));
+  CHECK(!pixc::validHuid(("PIXC_" + std::string(60, 'x')).c_str()));
+  CHECK(!pixc::validHuid("PIXC_"));
+  CHECK(!pixc::validHuid("pixc_H01_REVE1_1025_5xt2x_0022"));
+  CHECK(!pixc::validHuid("EPX-80B54ECF4940"));
+  CHECK(!pixc::validHuid("PIXC_H01 REVE1"));
+  CHECK(!pixc::validHuid("PIXC_H01\"REVE1"));
+  CHECK(!pixc::validHuid("PIXC_H01\\REVE1"));
+  CHECK(!pixc::validHuid("PIXC_H01\x7f"));
+  CHECK(!pixc::validHuid("PIXC_H01\xc3\xa9"));
   CHECK(!pixc::validHuid(""));
   CHECK(!pixc::validHuid(nullptr));
 
@@ -47,13 +46,6 @@ void testIdentity() {
   CHECK(!pixc::validHwRev("H01-11"));
   CHECK(!pixc::validHwRev(""));
   CHECK(!pixc::validHwRev(nullptr));
-
-  CHECK(pixc::huidMatchesMac("EPX-80B54ECF4940", mac));
-  const uint8_t other[6] = {0x80, 0xb5, 0x4e, 0xcf, 0x49, 0x41};
-  CHECK(!pixc::huidMatchesMac("EPX-80B54ECF4940", other));   // factory data copied from another board
-  CHECK(!pixc::huidMatchesMac("EPX-80b54ecf4940", mac));
-  CHECK(!pixc::huidMatchesMac(nullptr, mac));
-  CHECK(!pixc::huidMatchesMac("EPX-80B54ECF4940", nullptr));
 }
 
 std::string feedAll(pixc::LineReader& r, const char* bytes, int* lines) {

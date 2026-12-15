@@ -733,14 +733,8 @@ inline bool capState(uint8_t& bri, uint8_t& briLast, uint8_t cap) {
   return true;
 }
 
-constexpr size_t kHuidLen = 16;
+constexpr size_t kHuidLen = 64;
 constexpr size_t kHwRevLen = 6;
-
-inline void huidFromMac(const uint8_t mac[6], char* out, size_t cap) {
-  if (out == nullptr || cap == 0) return;
-  if (mac == nullptr || cap < kHuidLen + 1) { out[0] = 0; return; }
-  snprintf(out, cap, "EPX-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-}
 
 inline void macHex(const uint8_t mac[6], char* out, size_t cap) {
   if (out == nullptr || cap == 0) return;
@@ -749,12 +743,14 @@ inline void macHex(const uint8_t mac[6], char* out, size_t cap) {
 }
 
 inline bool validHuid(const char* s) {
-  if (s == nullptr || strncmp(s, "EPX-", 4) != 0) return false;
-  for (size_t i = 4; i < kHuidLen; i++) {
-    const char c = s[i];
-    if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) return false;
+  if (s == nullptr || strncmp(s, "PIXC_", 5) != 0) return false;
+  const size_t n = strnlen(s, kHuidLen + 1);
+  if (n < 6 || n > kHuidLen || s[n] != 0) return false;
+  for (size_t i = 0; i < n; i++) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c < 0x21 || c > 0x7e || c == '"' || c == '\\') return false;
   }
-  return s[kHuidLen] == 0;
+  return true;
 }
 
 inline bool validHwRev(const char* s) {
@@ -762,13 +758,6 @@ inline bool validHwRev(const char* s) {
   const auto digit = [](char c) { return c >= '0' && c <= '9'; };
   return s[0] == 'H' && digit(s[1]) && digit(s[2]) && s[3] == '-' && s[4] >= 'A' && s[4] <= 'Z' &&
          digit(s[5]) && s[6] == 0;
-}
-
-inline bool huidMatchesMac(const char* huid, const uint8_t mac[6]) {
-  if (!validHuid(huid) || mac == nullptr) return false;
-  char mine[kHuidLen + 1];
-  huidFromMac(mac, mine, sizeof(mine));
-  return strcmp(huid, mine) == 0;
 }
 
 constexpr uint32_t kSerialWindowMs = 10UL * 60 * 1000;

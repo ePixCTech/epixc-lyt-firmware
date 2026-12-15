@@ -1246,7 +1246,7 @@ class PixcConnectBlink : public Usermod {
       if (serialCanTX) Serial.printf("pixc %s\r\n", json);
     }
 
-    static constexpr size_t kIdJson = 2 * 32 + 3;
+    static constexpr size_t kIdJson = pixc::kHuidLen + 3;
     static void jsonStringOrNull(const char* v, char* out, size_t cap) {
       if (cap < 5) { if (cap) out[0] = 0; return; }
       if (v == nullptr || v[0] == 0) { strlcpy(out, "null", cap); return; }
@@ -1309,8 +1309,6 @@ class PixcConnectBlink : public Usermod {
       const char* hwRev = pixcFactoryHwRev();
       const char* why = nullptr;
       if (huid[0] == 0) why = "no huid";
-      else if (!pixc::validHuid(huid)) why = "huid malformed";
-      else if (!pixc::huidMatchesMac(huid, pixcBaseMac())) why = "huid is another chip's";
       else if (hwRev[0] == 0) why = "no hw_rev";
       else if (!pixc::validHwRev(hwRev)) why = "hw_rev malformed";
       char h[kIdJson], r[kIdJson], mac[13], buf[320];

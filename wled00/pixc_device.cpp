@@ -30,7 +30,7 @@ bool gestureLoaded = false;
 const char* resetWhy = "";
 char bootId[9] = "";
 
-char factoryHuid[33] = "";
+char factoryHuid[pixc::kHuidLen + 2] = "";
 char factoryHwRev[33] = "";
 uint8_t baseMac[6] = {};
 
@@ -67,6 +67,7 @@ void readIdentity() {
     if (p.isKey("hw_rev")) p.getString("hw_rev", factoryHwRev, sizeof(factoryHwRev));
     p.end();
   }
+  if (!pixc::validHuid(factoryHuid)) factoryHuid[0] = 0;
   for (char* v : {factoryHuid, factoryHwRev}) {
     for (char* c = v; *c; c++) if (*c < 0x20 || *c > 0x7e) *c = '?';
   }
