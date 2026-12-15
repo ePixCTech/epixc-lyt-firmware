@@ -2,6 +2,7 @@
 #ifdef PIXC_LAN_AUTH
 #include "pixc_lan.h"
 #endif
+#include "pixc_lan_logic.h"
 
 #ifndef WLED_DISABLE_OTA
   #include "ota_update.h"  
@@ -466,6 +467,18 @@ static void createEditHandler() {
 static bool captivePortal(AsyncWebServerRequest *request)
 {
   if (!apActive) return false; //only serve captive in AP mode
+  switch (pixc::lan::osProbe(request->url().c_str())) {
+    case pixc::lan::OsProbe::Apple:
+      request->send(200, FPSTR(CONTENT_TYPE_HTML), F("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"));
+      return true;
+    case pixc::lan::OsProbe::Android:
+      request->send(204);
+      return true;
+    case pixc::lan::OsProbe::Windows:
+      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("Microsoft Connect Test"));
+      return true;
+    default: break;
+  }
   if (!request->hasHeader(F("Host"))) return false;
 
   String hostH = request->getHeader(F("Host"))->value();

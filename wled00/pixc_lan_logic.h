@@ -51,6 +51,17 @@ inline bool onHotspotSubnet(uint32_t ip) {
   return (ip & 0x00FFFFFFu) == (4u | (3u << 8) | (2u << 16));
 }
 
+enum class OsProbe : uint8_t { None, Apple, Android, Windows };
+
+// OS connectivity probes, answered with the OS success reply in setup mode so no sign-in sheet opens.
+inline OsProbe osProbe(const char* path) {
+  if (path == nullptr) return OsProbe::None;
+  if (strcmp(path, "/hotspot-detect.html") == 0) return OsProbe::Apple;
+  if (strcmp(path, "/generate_204") == 0) return OsProbe::Android;
+  if (strcmp(path, "/connecttest.txt") == 0) return OsProbe::Windows;
+  return OsProbe::None;
+}
+
 inline bool pairBodySizeOk(size_t len) { return len > 0 && len <= kPairBodyMax; }
 
 inline bool validPairBody(const char* ssid, const char* psk, const char* kDev, const char* kLan) {

@@ -439,7 +439,18 @@ static void testClassifyBody() {
   CHECK(classifyBody(true, "/json", nullptr, 40, false) == N);
 }
 
+void testOsProbe() {
+  CHECK(osProbe("/hotspot-detect.html") == OsProbe::Apple);
+  CHECK(osProbe("/generate_204") == OsProbe::Android);
+  CHECK(osProbe("/connecttest.txt") == OsProbe::Windows);
+  CHECK(osProbe("/") == OsProbe::None);
+  CHECK(osProbe("/json/state") == OsProbe::None);
+  CHECK(osProbe("/hotspot-detect.html/x") == OsProbe::None);
+  CHECK(osProbe(nullptr) == OsProbe::None);
+}
+
 void testLanLogic() {
+  testOsProbe();
   testPairValidation();
   testPairConflict();
   testHotspotSubnet();
