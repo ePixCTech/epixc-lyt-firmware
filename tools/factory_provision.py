@@ -115,31 +115,36 @@ def main():
         print("warning: no --hw-rev: the board's runcheck fails its factory check without one")
 
     out_path = args.out or os.path.join(tempfile.gettempdir(), "epixc_nvs_%s.bin" % mac)
-    build_nvs(psk, huid, args.hw_rev, out_path)
+    try:
+        build_nvs(psk, huid, args.hw_rev, out_path)
 
-    if not args.no_flash:
-        if not args.port:
-            sys.exit("--port is needed to flash (or pass --no-flash)")
-        subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "--port", args.port,
-                        "write_flash", NVS_OFFSET, out_path], check=True)
+        if not args.no_flash:
+            if not args.port:
+                sys.exit("--port is needed to flash (or pass --no-flash)")
+            subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32s3", "--port", args.port,
+                            "write_flash", NVS_OFFSET, out_path], check=True)
 
-    if args.log:
-        new = not os.path.exists(args.log)
-        with open(args.log, "a", newline="") as f:
-            w = csv.writer(f)
-            if new:
-                w.writerow(["mac", "ssid", "psk", "provisioned_at"])
-            w.writerow([mac, ssid, psk, datetime.datetime.now(datetime.timezone.utc).isoformat()])
+        if args.log:
+            new = not os.path.exists(args.log)
+            with open(args.log, "a", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["mac", "ssid", "psk", "provisioned_at"])
+                w.writerow([mac, ssid, psk, datetime.datetime.now(datetime.timezone.utc).isoformat()])
 
-    print("NVS image : %s%s" % (out_path, "" if args.no_flash else " (flashed at %s)" % NVS_OFFSET))
-    print()
-    print("---- label ----")
-    print("Wi-Fi     : %s" % ssid)
-    print("Password  : %s" % psk)
-    print("QR        : WIFI:T:WPA;S:%s;P:%s;;" % (ssid, psk))
-    print("MAC       : %s" % mac)
-    print("HUID      : %s" % huid)
-    print("Revision  : %s" % (args.hw_rev or "(none)"))
+        if args.out:
+            print("NVS image : %s%s" % (out_path, "" if args.no_flash else " (flashed at %s)" % NVS_OFFSET))
+        print()
+        print("---- label ----")
+        print("Wi-Fi     : %s" % ssid)
+        print("Password  : %s" % psk)
+        print("QR        : WIFI:T:WPA;S:%s;P:%s;;" % (ssid, psk))
+        print("MAC       : %s" % mac)
+        print("HUID      : %s" % huid)
+        print("Revision  : %s" % (args.hw_rev or "(none)"))
+    finally:
+        if not args.out and os.path.exists(out_path):
+            os.remove(out_path)
 
 
 if __name__ == "__main__":

@@ -439,18 +439,40 @@ static void testClassifyBody() {
   CHECK(classifyBody(true, "/json", nullptr, 40, false) == N);
 }
 
-void testOsProbe() {
-  CHECK(osProbe("/hotspot-detect.html") == OsProbe::Apple);
-  CHECK(osProbe("/generate_204") == OsProbe::Android);
-  CHECK(osProbe("/connecttest.txt") == OsProbe::Windows);
-  CHECK(osProbe("/") == OsProbe::None);
-  CHECK(osProbe("/json/state") == OsProbe::None);
-  CHECK(osProbe("/hotspot-detect.html/x") == OsProbe::None);
-  CHECK(osProbe(nullptr) == OsProbe::None);
+struct ProbeRow { const char* path; uint16_t status; const char* type; const char* body; };
+
+// Every OS connectivity probe the setup hotspot answers: the path, the status, the type and the
+// body each OS needs to see for "no sign-in sheet".
+static void testCaptiveProbes() {
+  const char* apple = "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>";
+  const ProbeRow want[] = {
+    {"/hotspot-detect.html", 200, "text/html", apple},
+    {"/library/test/success.html", 200, "text/html", apple},
+    {"/generate_204", 204, "text/plain", ""},
+    {"/gen_204", 204, "text/plain", ""},
+    {"/connecttest.txt", 200, "text/plain", "Microsoft Connect Test"},
+    {"/ncsi.txt", 200, "text/plain", "Microsoft NCSI"},
+    {"/success.txt", 200, "text/plain", "success\n"},
+  };
+  const size_t n = sizeof(want) / sizeof(want[0]);
+  for (size_t i = 0; i < n; i++) {
+    const CaptiveProbe* p = captiveProbe(want[i].path);
+    CHECK(p != nullptr);
+    if (p == nullptr) continue;
+    CHECK(p->status == want[i].status);
+    CHECK(strcmp(p->type, want[i].type) == 0);
+    CHECK(strcmp(p->body, want[i].body) == 0);
+  }
+  CHECK(sizeof(kCaptiveProbes) / sizeof(kCaptiveProbes[0]) == n);
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = i + 1; j < n; j++) CHECK(strcmp(want[i].path, want[j].path) != 0);
+  for (const char* miss : {"/", "/json/state", "/generate_204/x", "/canonical.html", "/ncsi.txt/", "/hotspot-detect.htm"})
+    CHECK(captiveProbe(miss) == nullptr);
+  CHECK(captiveProbe(nullptr) == nullptr);
 }
 
 void testLanLogic() {
-  testOsProbe();
+  testCaptiveProbes();
   testPairValidation();
   testPairConflict();
   testHotspotSubnet();

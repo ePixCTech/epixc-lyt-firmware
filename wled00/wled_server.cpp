@@ -467,17 +467,9 @@ static void createEditHandler() {
 static bool captivePortal(AsyncWebServerRequest *request)
 {
   if (!apActive) return false; //only serve captive in AP mode
-  switch (pixc::lan::osProbe(request->url().c_str())) {
-    case pixc::lan::OsProbe::Apple:
-      request->send(200, FPSTR(CONTENT_TYPE_HTML), F("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"));
-      return true;
-    case pixc::lan::OsProbe::Android:
-      request->send(204);
-      return true;
-    case pixc::lan::OsProbe::Windows:
-      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("Microsoft Connect Test"));
-      return true;
-    default: break;
+  if (const pixc::lan::CaptiveProbe *p = pixc::lan::captiveProbe(request->url().c_str())) {
+    request->send(p->status, p->type, p->body);
+    return true;
   }
   if (!request->hasHeader(F("Host"))) return false;
 

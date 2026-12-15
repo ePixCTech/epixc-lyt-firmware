@@ -51,15 +51,24 @@ inline bool onHotspotSubnet(uint32_t ip) {
   return (ip & 0x00FFFFFFu) == (4u | (3u << 8) | (2u << 16));
 }
 
-enum class OsProbe : uint8_t { None, Apple, Android, Windows };
+struct CaptiveProbe { const char* path; uint16_t status; const char* type; const char* body; };
 
 // OS connectivity probes, answered with the OS success reply in setup mode so no sign-in sheet opens.
-inline OsProbe osProbe(const char* path) {
-  if (path == nullptr) return OsProbe::None;
-  if (strcmp(path, "/hotspot-detect.html") == 0) return OsProbe::Apple;
-  if (strcmp(path, "/generate_204") == 0) return OsProbe::Android;
-  if (strcmp(path, "/connecttest.txt") == 0) return OsProbe::Windows;
-  return OsProbe::None;
+inline constexpr CaptiveProbe kCaptiveProbes[] = {
+  {"/hotspot-detect.html", 200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"},
+  {"/library/test/success.html", 200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"},
+  {"/generate_204", 204, "text/plain", ""},
+  {"/gen_204", 204, "text/plain", ""},
+  {"/connecttest.txt", 200, "text/plain", "Microsoft Connect Test"},
+  {"/ncsi.txt", 200, "text/plain", "Microsoft NCSI"},
+  {"/success.txt", 200, "text/plain", "success\n"},
+};
+
+inline const CaptiveProbe* captiveProbe(const char* path) {
+  if (path == nullptr) return nullptr;
+  for (const CaptiveProbe& p : kCaptiveProbes)
+    if (strcmp(p.path, path) == 0) return &p;
+  return nullptr;
 }
 
 inline bool pairBodySizeOk(size_t len) { return len > 0 && len <= kPairBodyMax; }
