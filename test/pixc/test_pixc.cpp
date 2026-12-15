@@ -631,6 +631,17 @@ static void testDescScanner() {
   none.feed(img.data(), 5000);
   CHECK(!none.found());
 
+  uint8_t rep[pixc::kBuildMagicLen];
+  std::memset(rep, 'a', sizeof(rep));
+  rep[pixc::kBuildMagicLen - 1] = 'b';
+  std::vector<uint8_t> self(pixc::kBuildMagicLen, 'a');
+  self.push_back('b');
+  for (int i = 0; i < 8; i++) self.push_back(uint8_t(i + 1));
+  pixc::DescScanner overlap(rep);
+  overlap.feed(self.data(), self.size());
+  CHECK(overlap.found());
+  CHECK(overlap.build() == 0x04030201u);
+
   CHECK(pixc::otaRefusal(false, 10, 1, 5, 1) != nullptr);
   CHECK(std::strcmp(pixc::otaRefusal(true, 4, 1, 5, 1), "downgrade") == 0);
   CHECK(std::strcmp(pixc::otaRefusal(true, 9, 1, 5, 2), "security downgrade") == 0);

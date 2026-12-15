@@ -286,7 +286,10 @@ class DescScanner {
   void step(uint8_t b) {
     if (_matched < kBuildMagicLen) {
       if (b == _magic[_matched]) { _matched++; return; }
-      _matched = (b == _magic[0]) ? 1 : 0;
+      for (size_t k = _matched; k > 0; k--) {
+        if (_magic[k - 1] == b && memcmp(_magic, _magic + _matched - (k - 1), k - 1) == 0) { _matched = k; return; }
+      }
+      _matched = 0;
       return;
     }
     const size_t k = _matched - kBuildMagicLen;
