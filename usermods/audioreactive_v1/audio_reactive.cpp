@@ -828,6 +828,17 @@ class AudioReactive : public Usermod {
     const uint16_t delayMs = 10;  // I don't want to sample too often and overload WLED
     uint16_t audioSyncPort= 11988;// default port for UDP sound sync
 
+#ifdef ARDUINO_ARCH_ESP32
+    // mic lease: AGC, squelch, gain and sync mode set at runtime in RAM only; the saved config returns when the lease lapses or is released
+    static constexpr unsigned long kMicLeaseMs = 30000;
+    bool micLeased = false;
+    unsigned long micRenewedAt = 0;
+    uint8_t micSaved[4] = {0};  // AGC, squelch, gain, sync mode
+    portMUX_TYPE micMux = portMUX_INITIALIZER_UNLOCKED;  // async_tcp (readFromJsonState) and loop() both touch the lease
+    void micSnapshot() { micSaved[0] = soundAgc; micSaved[1] = soundSquelch; micSaved[2] = sampleGain; micSaved[3] = audioSyncEnabled; }
+    void micRestore() { soundAgc = micSaved[0]; soundSquelch = micSaved[1]; sampleGain = micSaved[2]; audioSyncEnabled = micSaved[3]; micLeased = false; }
+#endif
+
     bool updateIsRunning = false; // true during OTA.
 
 #ifdef ARDUINO_ARCH_ESP32
@@ -1510,6 +1521,11 @@ class AudioReactive : public Usermod {
     {
       static unsigned long lastUMRun = millis();
 
+#ifdef ARDUINO_ARCH_ESP32
+      portENTER_CRITICAL(&micMux);
+      if (micLeased && millis() - micRenewedAt >= kMicLeaseMs) micRestore();
+      portEXIT_CRITICAL(&micMux);
+#endif
       if (!enabled) {
         disableSoundProcessing = true;   // keep processing suspended (FFT task)
         lastUMRun = millis();            // update time keeping
@@ -1939,6 +1955,24 @@ class AudioReactive : public Usermod {
 #ifdef ARDUINO_ARCH_ESP32
         if (usermod[FPSTR(_inputLvl)].is<int>()) {
           inputLevel = min(255,max(0,usermod[FPSTR(_inputLvl)].as<int>()));
+        }
+        // runtime mic values: RAM only, held by the lease; they match the /json/cfg shape
+        JsonObject cfg = usermod[FPSTR(_config)];
+        JsonObject sync = usermod["sync"];
+        if (usermod["lease"].is<bool>() || !cfg.isNull() || !sync.isNull()) {
+          portENTER_CRITICAL(&micMux);
+          if (usermod["lease"].is<bool>() && !usermod["lease"].as<bool>()) {
+            if (micLeased) micRestore();
+          } else {
+            if (!micLeased) micSnapshot();   // snapshot before the first runtime write
+            micLeased = true;
+            micRenewedAt = millis();
+            if (cfg["AGC"].is<int>()) soundAgc = min(AGC_NUM_PRESETS,max(0,cfg["AGC"].as<int>()));
+            if (cfg["squelch"].is<int>()) soundSquelch = min(255,max(0,cfg["squelch"].as<int>()));
+            if (cfg["gain"].is<int>()) sampleGain = min(255,max(0,cfg["gain"].as<int>()));
+            if (sync["mode"].is<int>()) audioSyncEnabled = min(3,max(0,sync["mode"].as<int>()));
+          }
+          portEXIT_CRITICAL(&micMux);
         }
 #endif
       }

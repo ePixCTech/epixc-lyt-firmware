@@ -1789,46 +1789,8 @@ class PixcConnectBlink : public Usermod {
       strlcpy(_otaJobId, job.jobId, sizeof(_otaJobId));
     }
 
-    static constexpr unsigned long kMicLeaseMs = 30000;
-    bool _micLeased = false;
-    unsigned long _micRenewedAt = 0;
-    String _micSaved;
-
-    void micLeaseStart() {
-      DynamicJsonDocument doc(2048);
-      JsonObject root = doc.to<JsonObject>();
-      UsermodManager::addToConfig(root);
-      JsonObject ar = root["AudioReactive"];
-      DynamicJsonDocument keep(512);
-      JsonObject kar = keep.to<JsonObject>().createNestedObject("AudioReactive");
-      kar["config"] = ar["config"];
-      kar["sync"] = ar["sync"];
-      _micSaved = "";
-      serializeJson(keep, _micSaved);
-    }
-
-    void micLeaseRestore() {
-      DynamicJsonDocument doc(512);
-      if (deserializeJson(doc, _micSaved)) return;
-      JsonObject root = doc.as<JsonObject>();
-      UsermodManager::readFromConfig(root);
-      serializeConfigToFS();
-    }
-
-    void readFromJsonState(JsonObject& root) override {
-      JsonObject ar = root["AudioReactive"];
-      if (ar.isNull() || ar["lease"].isNull()) return;
-      if (!ar["lease"].as<bool>()) { _micLeased = false; return; }
-      if (!_micLeased) { micLeaseStart(); _micLeased = true; }
-      _micRenewedAt = millis();
-    }
-
     void loop() override {
       const unsigned long now = millis();
-      if (_micLeased && now - _micRenewedAt >= kMicLeaseMs) {
-        _micLeased = false;
-        micLeaseRestore();
-      }
       apBehavior = haveBrokerLogin() ? AP_BEHAVIOR_NO_CONN : AP_BEHAVIOR_ALWAYS;
       if (apBehavior == AP_BEHAVIOR_NO_CONN && apActive && WLED_CONNECTED) {
         dnsServer.stop();
