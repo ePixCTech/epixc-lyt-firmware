@@ -46,6 +46,10 @@ namespace {
 constexpr bool pixcSameText(const char* a, const char* b) {
   return *a == *b && (*a == '\0' || pixcSameText(a + 1, b + 1));
 }
+char pendingCid[pixc::kCidMax + 1];
+}
+void pixcSetCommandCid(const char* cid) {
+  if (pixc::validCid(cid)) strlcpy(pendingCid, cid, sizeof(pendingCid));
 }
 #ifndef EPIXC_ALLOW_OTA_HOST_OVERRIDE
 static_assert(pixcSameText(PIXC_OTA_URL_PREFIX, pixc::kOtaUrlPrefixProduction),
@@ -582,11 +586,11 @@ class PixcConnectBlink : public Usermod {
     static constexpr uint32_t kProvisionMaxMs = 300000;
     static constexpr unsigned long kStateChangeMinMs = 250;
 
-    bool publishKind(const char* kind, const char* payload) {
+    bool publishKind(const char* kind, const char* payload, int qos = 0) {
       if (!WLED_MQTT_CONNECTED) return false;
       char topic[MQTT_MAX_TOPIC_LEN + 16];
       snprintf(topic, sizeof(topic), "%s/%s", mqttDeviceTopic, kind);
-      return mqtt->publish(topic, 0, false, payload) != 0;
+      return mqtt->publish(topic, qos, false, payload) != 0;
     }
 
     void publishAnnounce() {
@@ -716,17 +720,13 @@ class PixcConnectBlink : public Usermod {
     }
 
     void publishState() {
-      char buf[288];
+      char buf[pixc::kStateJsonMax];
       Segment& seg = strip.getSegment(strip.getMainSegmentId());
-      snprintf(buf, sizeof(buf),
-        "{\"on\":%s,\"bri\":%u,\"seg\":[{\"col\":[[%u,%u,%u,%u]],\"fx\":%u,\"pal\":%u,\"sx\":%u,\"ix\":%u}]"
-        ",\"live\":%s,\"live_source\":\"%s\",\"live_override\":%u}",
-        (bri > 0 ? "true" : "false"), bri,
-        colPri[0], colPri[1], colPri[2], colPri[3], effectCurrent,
-        seg.palette, seg.speed, seg.intensity,
-        (realtimeMode ? "true" : "false"), realtimeSourceName(realtimeMode),
-        (unsigned)realtimeOverride);
-      publishKind("state", buf);
+      const pixc::StateFrame f{bri > 0, bri, {colPri[0], colPri[1], colPri[2], colPri[3]}, effectCurrent,
+        seg.palette, seg.speed, seg.intensity, realtimeMode != 0, realtimeSourceName(realtimeMode),
+        realtimeOverride, pendingCid};
+      pixc::formatStateJson(buf, sizeof(buf), f);
+      if (publishKind("state", buf, pendingCid[0] ? 1 : 0)) pendingCid[0] = 0;
     }
 
     static constexpr size_t kEventExtraMax = 192 + pixc::kPanicJsonMax;
@@ -1857,7 +1857,7 @@ class PixcConnectBlink : public Usermod {
         _lastOverride = realtimeOverride;
         _statePending = true;
       }
-      if (_statePending && now - _lastState >= kStateChangeMinMs) {
+      if ((_statePending || pendingCid[0]) && now - _lastState >= kStateChangeMinMs) {
         _statePending = false;
         _lastState = now;
         publishState();

@@ -1101,6 +1101,40 @@ static void testLanKeyHandover() {
   CHECK(pixc::lanKeyStepAfter(S::Ask, 200) == S::None);
 }
 
+static void validCidAcceptsOnlyShortSafeIds() {
+  CHECK(pixc::validCid("a"));
+  CHECK(pixc::validCid("Ab9_-"));
+  CHECK(pixc::validCid("0123456789abcdef"));
+  CHECK(!pixc::validCid("0123456789abcdefg"));
+  CHECK(!pixc::validCid(""));
+  CHECK(!pixc::validCid(nullptr));
+  CHECK(!pixc::validCid("ab cd"));
+  CHECK(!pixc::validCid("ab\""));
+  CHECK(!pixc::validCid("ab\\"));
+  CHECK(!pixc::validCid("ab.c"));
+  CHECK(!pixc::validCid("\xc3\xbc"));
+}
+
+static void willQosIsOne() {
+  CHECK(pixc::kWillQos == 1);
+}
+
+static void stateJsonWithCidFitsTheBuffer() {
+  char buf[pixc::kStateJsonMax];
+  pixc::StateFrame f{true, 255, {255, 255, 255, 255}, 255, 255, 255, 255, true, "USB Adalight/TPM2", 255, "0123456789abcdef"};
+  const int n = pixc::formatStateJson(buf, sizeof(buf), f);
+  CHECK(n > 0 && n < static_cast<int>(sizeof(buf)));
+  DynamicJsonDocument doc(1024);
+  CHECK(!deserializeJson(doc, buf));
+  CHECK(doc["cid"] == "0123456789abcdef");
+  f.cid = nullptr;
+  CHECK(pixc::formatStateJson(buf, sizeof(buf), f) > 0);
+  CHECK(std::strstr(buf, "\"cid\"") == nullptr);
+  f.cid = "bad id";
+  CHECK(pixc::formatStateJson(buf, sizeof(buf), f) > 0);
+  CHECK(std::strstr(buf, "\"cid\"") == nullptr);
+}
+
 int main() {
   testMqttDue();
   testLanKeyHandover();
@@ -1130,6 +1164,9 @@ int main() {
   testPinGuardOwnerNeverLockedOut();
   testPinGuardCeiling();
   testRuncheck();
+  validCidAcceptsOnlyShortSafeIds();
+  willQosIsOne();
+  stateJsonWithCidFitsTheBuffer();
   if (g_failures == 0) {
     std::printf("pixc host tests: %d checks passed\n", g_checks);
     return EXIT_SUCCESS;

@@ -125,6 +125,42 @@ inline MqttDue mqttDue(bool haveClient, bool started, bool connected, bool recon
   return started ? MqttDue::Reconnect : MqttDue::Wait;
 }
 
+constexpr int kWillQos = 1;
+static_assert(kWillQos == 1, "the offline will must be queued by the broker");
+
+constexpr size_t kCidMax = 16;
+inline bool validCid(const char* s) {
+  if (s == nullptr) return false;
+  size_t n = 0;
+  for (; s[n]; n++) {
+    const char c = s[n];
+    const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
+    if (!ok || n >= kCidMax) return false;
+  }
+  return n > 0;
+}
+
+constexpr size_t kStateJsonMax = 288;
+struct StateFrame {
+  bool on;
+  uint8_t bri;
+  uint8_t col[4];
+  uint8_t fx, pal, sx, ix;
+  bool live;
+  const char* liveSource;
+  uint8_t liveOverride;
+  const char* cid;
+};
+inline int formatStateJson(char* buf, size_t n, const StateFrame& s) {
+  char cid[kCidMax + 16] = "";
+  if (validCid(s.cid)) snprintf(cid, sizeof(cid), ",\"cid\":\"%s\"", s.cid);
+  return snprintf(buf, n,
+    "{\"on\":%s,\"bri\":%u,\"seg\":[{\"col\":[[%u,%u,%u,%u]],\"fx\":%u,\"pal\":%u,\"sx\":%u,\"ix\":%u}]"
+    ",\"live\":%s,\"live_source\":\"%s\",\"live_override\":%u%s}",
+    s.on ? "true" : "false", s.bri, s.col[0], s.col[1], s.col[2], s.col[3], s.fx, s.pal, s.sx, s.ix,
+    s.live ? "true" : "false", s.liveSource, s.liveOverride, cid);
+}
+
 inline size_t jsonEscape(const char* in, char* out, size_t cap) {
   if (out == nullptr || cap == 0) return 0;
   size_t o = 0;

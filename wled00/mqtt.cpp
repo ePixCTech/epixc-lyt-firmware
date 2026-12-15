@@ -75,6 +75,9 @@ static void onMqttConnect(bool sessionPresent)
 }
 
 
+#ifdef PIXC_MQTT_ESP_IDF
+void pixcSetCommandCid(const char* cid);
+#endif
 static void onMqttMessage(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len, size_t index, size_t total) {
   static char *payloadStr;
 
@@ -150,6 +153,7 @@ static void onMqttMessage(char* topic, char* payload, AsyncMqttClientMessageProp
       // an empty object would still count as a state change and publish one.
       if (payloadStr[0] == '{' && !deserializeJson(*pDoc, payloadStr)) {
         deserializeState(pDoc->as<JsonObject>());
+        pixcSetCommandCid((*pDoc)["cid"] | "");
       }
       // AI: end
 #else
@@ -276,7 +280,7 @@ bool initMqtt()
 
   #ifndef USERMOD_SMARTNEST
   snprintf_P(mqttStatusTopic, sizeof(mqttStatusTopic)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "status");
-  mqtt->setWill(mqttStatusTopic, 0, true, "offline"); // LWT message
+  mqtt->setWill(mqttStatusTopic, pixc::kWillQos, true, "offline"); // LWT message
   #endif
   mqtt->setKeepAlive(MQTT_KEEP_ALIVE_TIME);
   mqtt->connect();
