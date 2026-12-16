@@ -949,6 +949,11 @@ inline float framesPerSecond(uint32_t frames, uint32_t us) {
   return us == 0 ? 0.0f : static_cast<float>(frames) * 1000000.0f / static_cast<float>(us);
 }
 
+inline int formatBootButtonJson(char* out, size_t cap, bool ready, bool level, bool allocated) {
+  return snprintf(out, cap, "{\"ready\":%s,\"level\":%d,\"allocated\":%s}", ready ? "true" : "false", level ? 1 : 0,
+                  allocated ? "true" : "false");
+}
+
 constexpr uint32_t kButtonIgnoreMs = 2000;
 constexpr uint32_t kButtonHoldMs = 10000;
 constexpr uint32_t kButtonMaxHoldMs = 30000;

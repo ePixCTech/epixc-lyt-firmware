@@ -16,6 +16,9 @@ void pixcDeviceLoop();
 
 bool pixcFactoryApPsk(char* out, size_t cap);
 
+int pixcBootButtonJson(char* out, size_t cap);
+const char* pixcLiveLedDriver();
+
 const char* pixcBootId();
 
 extern uint8_t pixcBriMax;

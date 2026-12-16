@@ -1286,9 +1286,10 @@ class PixcConnectBlink : public Usermod {
     }
 
     void serialInfo() {
-      char huid[kIdJson], hwRev[kIdJson], mac[13], buf[640];
+      char huid[kIdJson], hwRev[kIdJson], mac[13], btn[64], buf[768];
       jsonStringOrNull(pixcFactoryHuid(), huid, sizeof(huid));
       jsonStringOrNull(pixcFactoryHwRev(), hwRev, sizeof(hwRev));
+      pixcBootButtonJson(btn, sizeof(btn));
       pixc::macHex(pixcBaseMac(), mac, sizeof(mac));
       esp_chip_info_t chip;
       esp_chip_info(&chip);
@@ -1297,10 +1298,11 @@ class PixcConnectBlink : public Usermod {
       const size_t psram = esp_psram_is_initialized() ? esp_psram_get_size() : 0;
       snprintf(buf, sizeof(buf),
                "{\"huid\":%s,\"hw_rev\":%s,\"mac\":\"%s\",\"fw_version\":\"%s\",\"fw_build\":%u,\"chip_rev\":\"v%u.%u\","
-               "\"flash_mb\":%u,\"psram_mb\":%u,\"ota_slot\":\"%s\",\"reset_reason\":\"%s\"}",
+               "\"flash_mb\":%u,\"psram_mb\":%u,\"ota_slot\":\"%s\",\"reset_reason\":\"%s\","
+               "\"led_driver\":\"%s\",\"boot_btn\":%s}",
                huid, hwRev, mac, fwVersion(), (unsigned)PIXC_FW_BUILD, (unsigned)(chip.revision / 100),
                (unsigned)(chip.revision % 100), (unsigned)(flash >> 20), (unsigned)(psram >> 20), runningSlot(),
-               resetReasonName());
+               resetReasonName(), pixcLiveLedDriver(), btn);
       answer(buf);
     }
 
@@ -1384,11 +1386,12 @@ class PixcConnectBlink : public Usermod {
                  led.driver ? led.driver : "", led.error ? ",\"error\":\"" : "", led.error ? led.error : "", led.error ? "\"" : "");
         answer(buf);
         checkDone("led", led.ok);
-        char h[kIdJson], r[kIdJson];
+        char h[kIdJson], r[kIdJson], btn[64];
         jsonStringOrNull(pixcFactoryHuid(), h, sizeof(h));
         jsonStringOrNull(pixcFactoryHwRev(), r, sizeof(r));
-        snprintf(buf, sizeof(buf), "{\"runcheck\":\"done\",\"ok\":%s,\"failed\":[%s],\"huid\":%s,\"hw_rev\":%s,\"fw_version\":\"%s\"}",
-                 _rcOk ? "true" : "false", _rcFailed, h, r, fwVersion());
+        pixcBootButtonJson(btn, sizeof(btn));
+        snprintf(buf, sizeof(buf), "{\"runcheck\":\"done\",\"ok\":%s,\"failed\":[%s],\"huid\":%s,\"hw_rev\":%s,\"fw_version\":\"%s\",\"boot_btn\":%s}",
+                 _rcOk ? "true" : "false", _rcFailed, h, r, fwVersion(), btn);
         answer(buf);
         _runcheck = Runcheck::Idle;
       }

@@ -149,6 +149,8 @@ void pixcBootCounterOnBoot() {
   if (PinManager::allocatePin(kBootButtonPin, false, PinOwner::UM_Unspecified)) {
     pinMode(kBootButtonPin, INPUT_PULLUP);
     buttonReady = true;
+  } else {
+    DEBUG_PRINTLN(F("[ePixC] BOOT pin 0 busy: button off until reboot"));
   }
   const esp_reset_reason_t r = esp_reset_reason();
   const bool powerUp = (r == ESP_RST_POWERON);
@@ -270,6 +272,20 @@ uint32_t timeOutput(Bus* bus) {
 }
 }
 
+const char* driverName(uint8_t type) {
+  return type == BUSDRV_RMT ? "RMT" : type == BUSDRV_PARHW ? "PAR" : "BitBang";
+}
+
+const char* pixcLiveLedDriver() {
+  const Bus* bus = BusManager::getBus(0);
+  return bus == nullptr ? "" : driverName(bus->getDriverType());
+}
+
+int pixcBootButtonJson(char* out, size_t cap) {
+  return pixc::formatBootButtonJson(out, cap, buttonReady, digitalRead(kBootButtonPin) == HIGH,
+                                    PinManager::isPinAllocated(kBootButtonPin));
+}
+
 PixcLedResult pixcLedTest() {
   static char error[48];
   PixcLedResult r = {false, 0.0f, 0.0f, 0, nullptr, nullptr};
@@ -316,8 +332,7 @@ PixcLedResult pixcLedTest() {
     if (bus == nullptr || !bus->isOk() || bus->isPlaceholder() || got[0] != kTestPins[k] ||
         bus->getLength() != pixc::kTestLeds) continue;
     started[k] = true;
-    const uint8_t type = bus->getDriverType();
-    driver[k] = type == BUSDRV_RMT ? "RMT" : type == BUSDRV_PARHW ? "PAR" : "BitBang";
+    driver[k] = driverName(bus->getDriverType());
     r.driver = driver[k];
     us[k] = timeOutput(bus);
     for (unsigned i = 0; i < bus->getLength(); i++) bus->setPixelColor(i, 0);

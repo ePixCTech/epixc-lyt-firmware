@@ -462,6 +462,16 @@ void testOtaCheck() {
   }
 }
 
+void testBootButtonJson() {
+  char b[96];
+  pixc::formatBootButtonJson(b, sizeof(b), true, true, true);
+  CHECK(std::strcmp(b, "{\"ready\":true,\"level\":1,\"allocated\":true}") == 0);
+  pixc::formatBootButtonJson(b, sizeof(b), false, false, true);
+  CHECK(std::strcmp(b, "{\"ready\":false,\"level\":0,\"allocated\":true}") == 0);
+  pixc::formatBootButtonJson(b, sizeof(b), false, true, false);
+  CHECK(std::strcmp(b, "{\"ready\":false,\"level\":1,\"allocated\":false}") == 0);
+}
+
 }  // namespace
 
 void testRuncheck() {
@@ -471,6 +481,7 @@ void testRuncheck() {
   testBase64();
   testVerdicts();
   testBootButton();
+  testBootButtonJson();
   testOtaCheck();
 }
 // AI: end
