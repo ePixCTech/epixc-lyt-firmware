@@ -162,6 +162,16 @@ void testLanAuthVectors() {
     rt.accept(id, 1);
   }
   CHECK(rt.fresh("aaaaaaaaaaaaaaaa", 1));             // the accepted residual risk (design doc)
+  {
+    ReplayTable busy;
+    busy.accept("aaaaaaaaaaaaaaaa", 1);
+    for (int i = 0; i < 40; i++) {
+      std::snprintf(id, sizeof(id), "%016x", 0x2000 + i);
+      busy.accept(id, 1);
+      CHECK(!busy.fresh("aaaaaaaaaaaaaaaa", i + 1));
+      busy.accept("aaaaaaaaaaaaaaaa", i + 2);
+    }
+  }
 
   // No LAN factory reset (founder, 2026-09-25): /json/pixc/reset is routed exactly like any other
   // unknown /json/pixc path - to the one signed 404 - and the state/config paths are not.
@@ -186,6 +196,27 @@ void testLanAuthVectors() {
     CHECK(verify(hdr.c_str(), key, "", "5eed1e55", "POST", "/json/pixc/reset",
                  reinterpret_cast<const uint8_t*>(body), strlen(body), rt2, nullptr) == Verdict::Ok);
     CHECK(isPixcNamespace("/json/pixc/reset") == isPixcNamespace("/json/pixc/no-such-thing"));
+  }
+
+  {
+    const char* key = "000102030405060708090a0b0c0d0e0f";
+    const std::string client = "8b1f2c3d4e5f6a7b";
+    const std::string body = "{\"on\":true}", other = "{\"on\":null}";
+    ReplayTable rt3;
+    const auto send = [&](const char* signKey, uint32_t ctr, const std::string& sent) {
+      char bh[65], mac[kMacB64Len + 1];
+      bodyHashHex(reinterpret_cast<const uint8_t*>(body.data()), body.size(), bh);
+      CHECK(requestMac(signKey, "POST", "/json/state", "5eed1e55", ctr, client.c_str(), bh, mac));
+      const std::string hdr = "v2 " + client + ":5eed1e55:" + std::to_string(ctr) + ":" + mac;
+      return verify(hdr.c_str(), key, "0123456789abcdef0123456789abcdef", "5eed1e55", "POST", "/json/state",
+                    reinterpret_cast<const uint8_t*>(sent.data()), sent.size(), rt3, nullptr);
+    };
+    CHECK(send("ffffffffffffffffffffffffffffffff", 4294967295u, body) == Verdict::Unauthorised);
+    CHECK(send("0123456789abcdef0123456789abcdef", 4294967295u, body) == Verdict::PreviousKey);
+    CHECK(send(key, 4294967295u, other) == Verdict::Unauthorised);
+    CHECK(send(key, 7, body) == Verdict::Ok);
+    CHECK(send(key, 6, body) == Verdict::Replay);
+    CHECK(send(key, 8, body) == Verdict::Ok);
   }
 
   // Header parsing is strict.

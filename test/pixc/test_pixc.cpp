@@ -53,9 +53,6 @@ static void testClassifyTopic() {
   // Another device's topic must never match, stripped or not.
   CHECK(pixc::classifyTopic("epixc/v1/d/001122334455/cfg", base) == Topic::None);
 
-  // The old matcher's bug, pinned: a strstr for the FULL topic inside "/cfg" can never succeed.
-  CHECK(std::strstr("/cfg", "epixc/v1/d/aabbccddeeff/cfg") == nullptr);
-
   // No base configured: only the stripped form can match.
   CHECK(pixc::classifyTopic("/reset", "") == Topic::Reset);
   CHECK(pixc::classifyTopic("/reset", nullptr) == Topic::Reset);
@@ -699,6 +696,37 @@ static void testOtaUrlAllowed() {
 // ---------------------------------------------------------------------------------------------
 // L5: every OTA failure word lands on the backend code that tells the customer the truth.
 // ---------------------------------------------------------------------------------------------
+static void testOtaCommandFields() {
+  const std::string uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  CHECK(pixc::isUuid(uuid.c_str()));
+  CHECK(pixc::isUuid("0F8FAD5B-D9CB-469F-A165-70867728950E"));
+  CHECK(!pixc::isUuid((uuid + "0").c_str()));
+  CHECK(!pixc::isUuid(uuid.substr(0, 35).c_str()));
+  CHECK(!pixc::isUuid("0f8fad5bd9cb-469f-a165-70867728950e0"));
+  CHECK(!pixc::isUuid("0f8fad5b-d9cb-469f-a165-7086772895\"e"));
+  CHECK(!pixc::isUuid(""));
+  CHECK(!pixc::isUuid(nullptr));
+
+  const std::string sha(64, 'a');
+  CHECK(pixc::isSha256Hex(sha.c_str()));
+  CHECK(pixc::isSha256Hex(std::string(64, 'F').c_str()));
+  CHECK(!pixc::isSha256Hex(sha.substr(0, 63).c_str()));
+  CHECK(!pixc::isSha256Hex((sha + "a").c_str()));
+  CHECK(!pixc::isSha256Hex((sha.substr(0, 63) + "g").c_str()));
+  CHECK(!pixc::isSha256Hex(""));
+  CHECK(!pixc::isSha256Hex(nullptr));
+
+  CHECK(pixc::isVersion("17.0.1-pixc17"));
+  CHECK(pixc::isVersion("17.0.1+b2"));
+  CHECK(pixc::isVersion(std::string(32, '1').c_str()));
+  CHECK(!pixc::isVersion(std::string(33, '1').c_str()));
+  CHECK(!pixc::isVersion("-17"));
+  CHECK(!pixc::isVersion("17.0 1"));
+  CHECK(!pixc::isVersion("17\",\"x\":\"1"));
+  CHECK(!pixc::isVersion(""));
+  CHECK(!pixc::isVersion(nullptr));
+}
+
 static void otaCode(const char* raw, const char* want) {
   const char* got = pixc::otaErrorCode(raw);
   const bool ok = got != nullptr && std::strcmp(got, want) == 0;
@@ -720,6 +748,7 @@ static void testOtaFailureCodes() {
   otaCode(f::kNoDigest, "OTA_FAILED");
   otaCode(f::kFieldTooLong, "OTA_FAILED");
   otaCode(f::kHostNotAllowed, "OTA_FAILED");
+  otaCode(f::kBadField, "OTA_FAILED");
   otaCode(f::kShaMismatch, "OTA_CORRUPT_DOWNLOAD");
   otaCode(f::kDigestFailed, "OTA_FAILED");
   otaCode(f::kNoSigningKey, "OTA_UNSIGNED_BUILD");
@@ -733,7 +762,7 @@ static void testOtaFailureCodes() {
   otaCode(pixc::otaRefusal(true, 4, 1, 5, 1), "OTA_DOWNGRADE_REFUSED");
   // Every word fits the 48-byte error field of the progress report.
   for (const char* w : {f::kLowMemory, f::kNoSpace, f::kRead, f::kStalled, f::kFlashWrite, f::kNoDigest,
-                        f::kFieldTooLong, f::kHostNotAllowed, f::kShaMismatch, f::kDigestFailed, f::kSigDownload, f::kNoSigUrl, f::kSigMismatch, f::kNoSigningKey,
+                        f::kFieldTooLong, f::kHostNotAllowed, f::kBadField, f::kShaMismatch, f::kDigestFailed, f::kSigDownload, f::kNoSigUrl, f::kSigMismatch, f::kNoSigningKey,
                         f::kBadSigningKey, f::kNotConfirmed})
     CHECK(std::strlen(w) < 48);
   // The copy of the backend's table, pinned on its own test inputs (OtaErrorCode.of): whole words,
@@ -1115,10 +1144,6 @@ static void validCidAcceptsOnlyShortSafeIds() {
   CHECK(!pixc::validCid("\xc3\xbc"));
 }
 
-static void willQosIsOne() {
-  CHECK(pixc::kWillQos == 1);
-}
-
 static void stateJsonWithCidFitsTheBuffer() {
   char buf[pixc::kStateJsonMax];
   pixc::StateFrame f{true, 255, {255, 255, 255, 255}, 255, 255, 255, 255, true, "USB Adalight/TPM2", 255, "0123456789abcdef"};
@@ -1152,6 +1177,7 @@ int main() {
   testJsonUint();
   testDescScanner();
   testOtaUrlAllowed();
+  testOtaCommandFields();
   testOtaFailureCodes();
   testResetGesture();
   testHealthPayload();
@@ -1165,7 +1191,6 @@ int main() {
   testPinGuardCeiling();
   testRuncheck();
   validCidAcceptsOnlyShortSafeIds();
-  willQosIsOne();
   stateJsonWithCidFitsTheBuffer();
   if (g_failures == 0) {
     std::printf("pixc host tests: %d checks passed\n", g_checks);

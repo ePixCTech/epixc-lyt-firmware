@@ -60,6 +60,7 @@ void testCommit() {
   CHECK(!commitDue(0, false, 0));
   CHECK(!commitDue(19999, false, 0));                  // not served: wait for the 20 s cap
   CHECK(commitDue(20000, false, 0));                   // an app that left: commit at the cap
+  CHECK(!commitDue(19999, false, 19999));
   CHECK(!commitDue(1000, true, 0));
   CHECK(!commitDue(5999, true, 1000 - 1));             // served 4999 ms ago: still waiting
   CHECK(commitDue(5000, true, 5000));                     // served 5000 ms ago

@@ -432,6 +432,16 @@ void testOtaCheck() {
     CHECK(std::strlen(q.error) == pixc::kOtaErrorMax);
     CHECK(pixc::formatOtaCheckDone(buf, sizeof(buf), q) > 0 && validJson(buf));
   }
+  for (OtaStep pixc::OtaCheckState::*step : {&pixc::OtaCheckState::signature, &pixc::OtaCheckState::copy,
+                                             &pixc::OtaCheckState::bootSpare, &pixc::OtaCheckState::back}) {
+    pixc::OtaCheckState s;
+    s.signature = s.copy = s.bootSpare = s.back = OtaStep::Ok;
+    CHECK(s.ok());
+    for (OtaStep v : {OtaStep::Fail, OtaStep::NotRun}) {
+      s.*step = v;
+      CHECK(!s.ok());
+    }
+  }
   {  // Too small a buffer prints nothing rather than a cut line.
     pixc::OtaCheckState s;
     CHECK(pixc::formatOtaCheckDone(buf, 40, s) == 0 && buf[0] == 0);
