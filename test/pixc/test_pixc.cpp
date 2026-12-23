@@ -897,7 +897,7 @@ static void testProbation() {
     {"all good, broker never reached", with([](H& h) { h.uptimeMs = 60 * min; }), V::Confirm},
     {"59.9 s after boot", with([](H& h) { h.uptimeMs = 60 * 1000 - 1; }), V::Wait},
     {"LEDs not showing", with([](H& h) { h.ledShowing = false; }), V::Rollback},
-    {"factory data unreadable", with([](H& h) { h.factoryOk = false; }), V::Rollback},
+    {"board with no factory data is not a fault of the image", with([](H& h) { h.factoryOk = false; }), V::Confirm},
     {"OTA public key does not parse", with([](H& h) { h.otaKeyOk = false; }), V::Rollback},
     {"RFC 4231 case 1 fails", with([](H& h) { h.cryptoOk = false; }), V::Rollback},
     {"heap 54999", with([](H& h) { h.freeHeap = 54999; }), V::Rollback},
@@ -908,6 +908,39 @@ static void testProbation() {
     {"home Wi-Fi down at 10 min", with([](H& h) { h.wifiUp = false; h.uptimeMs = 10 * min; }), V::Rollback},
     {"health fails and Wi-Fi down, before 10 min", with([](H& h) { h.ledShowing = false; h.wifiUp = false; }), V::Rollback},
   };
+  H paired = good;
+  paired.wasOnline = paired.brokerReached = true;
+  auto pairedWith = [&](auto f) { H h = paired; f(h); return h; };
+  const Row online[] = {
+    {"online before, broker back at 60 s", paired, V::Confirm},
+    {"online before, broker not yet back at 60 s", pairedWith([](H& h) { h.brokerReached = false; }), V::Wait},
+    {"online before, broker back at 14 min", pairedWith([](H& h) { h.uptimeMs = 14 * min; }), V::Confirm},
+    {"online before, one ms short of 15 min", pairedWith([](H& h) { h.brokerReached = false; h.uptimeMs = 15 * min - 1; }), V::Wait},
+    {"online before, broker never back at 15 min", pairedWith([](H& h) { h.brokerReached = false; h.uptimeMs = 15 * min; }), V::Rollback},
+    {"online before, Wi-Fi down at 10 min waits", pairedWith([](H& h) { h.brokerReached = false; h.wifiUp = false; h.uptimeMs = 10 * min; }), V::Wait},
+    {"online before, Wi-Fi never back at 15 min", pairedWith([](H& h) { h.brokerReached = false; h.wifiUp = false; h.uptimeMs = 15 * min; }), V::Rollback},
+    {"online before, broker reached then Wi-Fi lost", pairedWith([](H& h) { h.wifiUp = false; }), V::Confirm},
+    {"online before, broker reached but heap low", pairedWith([](H& h) { h.freeHeap = 54999; }), V::Rollback},
+  };
+  for (const Row& r : online) {
+    if (pixc::imageVerdict(r.h) != r.want) {
+      std::fprintf(stderr, "imageVerdict row '%s'\n", r.name);
+      CHECK(false);
+    }
+  }
+  CHECK(pixc::imageFault(good) == nullptr);
+  CHECK(pixc::imageFault(paired) == nullptr);
+  const auto fault = [](const H& h, const char* want) {
+    const char* got = pixc::imageFault(h);
+    return got != nullptr && std::strcmp(got, want) == 0;
+  };
+  CHECK(fault(with([](H& h) { h.ledShowing = false; }), "led"));
+  CHECK(fault(with([](H& h) { h.otaKeyOk = false; }), "ota key"));
+  CHECK(fault(with([](H& h) { h.cryptoOk = false; }), "crypto"));
+  CHECK(fault(with([](H& h) { h.freeHeap = 54999; }), "heap"));
+  CHECK(fault(with([](H& h) { h.wifiUp = false; h.uptimeMs = 10 * min; }), "wifi"));
+  CHECK(fault(pairedWith([](H& h) { h.brokerReached = false; h.uptimeMs = 15 * min; }), "broker"));
+  CHECK(fault(pairedWith([](H& h) { h.brokerReached = false; h.wifiUp = false; h.uptimeMs = 15 * min; }), "wifi"));
   for (const Row& r : rows) {
     if (pixc::imageVerdict(r.h) != r.want) {
       std::fprintf(stderr, "imageVerdict row '%s'\n", r.name);

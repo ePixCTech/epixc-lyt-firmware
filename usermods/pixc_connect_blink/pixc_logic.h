@@ -626,6 +626,7 @@ inline uint32_t bootJitterMs(bool loginThisBoot, uint32_t random) {
 
 constexpr uint32_t kConfirmAfterMs = 60UL * 1000;
 constexpr uint32_t kWifiJoinDeadlineMs = 10UL * 60 * 1000;
+constexpr uint32_t kBrokerReturnDeadlineMs = 15UL * 60 * 1000;
 constexpr uint32_t kConfirmHeapMin = 55000;
 
 enum class ImageVerdict : uint8_t { Wait, Confirm, Rollback };
@@ -639,15 +640,28 @@ struct ImageHealth {
   uint32_t freeHeap;
   bool homeConfigured;
   bool wifiUp;
+  bool wasOnline;
+  bool brokerReached;
 };
+
+inline const char* imageFault(const ImageHealth& h) {
+  if (h.uptimeMs < kConfirmAfterMs) return nullptr;
+  if (!h.ledShowing) return "led";
+  if (!h.otaKeyOk) return "ota key";
+  if (!h.cryptoOk) return "crypto";
+  if (h.freeHeap < kConfirmHeapMin) return "heap";
+  if (h.wasOnline) {
+    if (h.brokerReached || h.uptimeMs < kBrokerReturnDeadlineMs) return nullptr;
+    return h.wifiUp ? "broker" : "wifi";
+  }
+  return (h.homeConfigured && !h.wifiUp && h.uptimeMs >= kWifiJoinDeadlineMs) ? "wifi" : nullptr;
+}
 
 inline ImageVerdict imageVerdict(const ImageHealth& h) {
   if (h.uptimeMs < kConfirmAfterMs) return ImageVerdict::Wait;
-  if (!h.ledShowing || !h.factoryOk || !h.otaKeyOk || !h.cryptoOk || h.freeHeap < kConfirmHeapMin)
-    return ImageVerdict::Rollback;
-  if (h.homeConfigured && !h.wifiUp)
-    return h.uptimeMs < kWifiJoinDeadlineMs ? ImageVerdict::Wait : ImageVerdict::Rollback;
-  return ImageVerdict::Confirm;
+  if (imageFault(h) != nullptr) return ImageVerdict::Rollback;
+  const bool waiting = h.wasOnline ? !h.brokerReached : h.homeConfigured && !h.wifiUp;
+  return waiting ? ImageVerdict::Wait : ImageVerdict::Confirm;
 }
 
 inline bool hmacSelfTest() {

@@ -526,6 +526,8 @@ class PixcConnectBlink : public Usermod {
     bool _awaitingConfirm = false;
     bool _confirmed = false;
     bool _gotCredentialsThisBoot = false;
+    bool _wasOnline = false;
+    bool _brokerReached = false;
 
     #ifdef CONFIG_APP_ROLLBACK_ENABLE
     static constexpr bool kRollbackSupported = true;
@@ -1581,6 +1583,7 @@ class PixcConnectBlink : public Usermod {
         DEBUG_PRINTLN(F("[ePixC] ********************************************************"));
       }
 
+      _wasOnline = haveBrokerLogin();
       apBehavior = haveBrokerLogin() ? AP_BEHAVIOR_NO_CONN : AP_BEHAVIOR_ALWAYS;
       mqttEnabled = haveBrokerLogin();
       if (!mqttEnabled) {
@@ -1688,24 +1691,45 @@ class PixcConnectBlink : public Usermod {
       const Bus* led = BusManager::getBus(0);
       h.uptimeMs = now;
       h.ledShowing = led != nullptr && led->isOk() && !led->isPlaceholder() && (offMode || strip.getFps() > 0);
-      char psk[65] = "";
-      h.factoryOk = pixcFactoryHuid()[0] != 0 && pixcFactoryApPsk(psk, sizeof(psk));
-      memset(psk, 0, sizeof(psk));
+      h.factoryOk = factoryDataPresent();
       h.otaKeyOk = pixc_net::otaKeyParses();
       h.freeHeap = ESP.getFreeHeap();
       h.cryptoOk = pixc::hmacSelfTest();
       h.homeConfigured = !multiWiFi.empty() && multiWiFi[0].clientSSID[0] != 0;
       h.wifiUp = WiFi.status() == WL_CONNECTED;
+      h.wasOnline = _wasOnline;
+      h.brokerReached = _brokerReached;
       const pixc::ImageVerdict v = pixc::imageVerdict(h);
       if (v == pixc::ImageVerdict::Confirm) { confirmImageIfPending(); return; }
       if (v == pixc::ImageVerdict::Wait) return;
       DEBUG_PRINTLN(F("[ePixC] new image failed its health check: rolling back"));
       _confirmed = true;
+      reportRollback(pixc::imageFault(h), h.freeHeap);
       esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
+
+    static bool factoryDataPresent() {
+      char psk[65] = "";
+      const bool ok = pixcFactoryHuid()[0] != 0 && pixcFactoryApPsk(psk, sizeof(psk));
+      memset(psk, 0, sizeof(psk));
+      return ok;
+    }
+
+    void reportRollback(const char* why, uint32_t freeHeap) {
+      Preferences p;
+      if (p.begin("pixc_ota", false)) {
+        p.putString("why", why);
+        p.end();
+      }
+      char extra[128];
+      snprintf(extra, sizeof(extra), "\"why\":\"%s\",\"free_heap\":%u,\"fw_build\":%u", why, (unsigned)freeHeap,
+               (unsigned)PIXC_FW_BUILD);
+      if (publishEvent("rollback", extra)) delay(500);
     }
 
     void onMqttConnect(bool ) override {
       _announced = false;
+      _brokerReached = true;
 
       char extra[kEventExtraMax];
       if (!_bootReported) {
@@ -1716,11 +1740,27 @@ class PixcConnectBlink : public Usermod {
                  resetReasonName(), fwVersion(), (unsigned)PIXC_FW_BUILD,
                  _awaitingConfirm ? "true" : "false",
                  kRollbackSupported ? "true" : "false");
+        char why[12] = "";
+        Preferences p;
+        if (p.begin("pixc_ota", true)) {
+          if (p.isKey("why")) p.getString("why", why, sizeof(why));
+          p.end();
+        }
+        if (why[0] && n > 0 && (size_t)n < sizeof(extra))
+          n += snprintf(extra + n, sizeof(extra) - n, ",\"rollback_why\":\"%s\"", why);
+        if (!factoryDataPresent() && n > 0 && (size_t)n < sizeof(extra))
+          n += snprintf(extra + n, sizeof(extra) - n, ",\"factory_data\":false");
         if (_panicRead && n > 0 && (size_t)n + pixc::kPanicJsonMax < sizeof(extra)) {
           extra[n] = ',';
           if (pixc::formatPanic(extra + n + 1, sizeof(extra) - n - 1, _panic) == 0) extra[n] = 0;
         }
-        if (publishEvent("boot", extra)) eraseCrashDump();
+        if (publishEvent("boot", extra)) {
+          eraseCrashDump();
+          if (why[0] && p.begin("pixc_ota", false)) {
+            p.remove("why");
+            p.end();
+          }
+        }
       } else {
         snprintf(extra, sizeof(extra), "\"uptime\":%lu", (unsigned long)(millis() / 1000));
         publishEvent("reconnect", extra);
