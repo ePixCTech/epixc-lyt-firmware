@@ -891,7 +891,7 @@ static void testProbation() {
   using V = pixc::ImageVerdict;
   H good = {};
   good.uptimeMs = 60000;
-  good.ledShowing = good.factoryOk = good.otaKeyOk = good.cryptoOk = true;
+  good.ledShowing = good.otaKeyOk = good.cryptoOk = true;
   good.freeHeap = 120000;
   good.homeConfigured = good.wifiUp = true;
   struct Row { const char* name; H h; V want; };
@@ -901,7 +901,6 @@ static void testProbation() {
     {"all good, broker never reached", with([](H& h) { h.uptimeMs = 60 * min; }), V::Confirm},
     {"59.9 s after boot", with([](H& h) { h.uptimeMs = 60 * 1000 - 1; }), V::Wait},
     {"LEDs not showing", with([](H& h) { h.ledShowing = false; }), V::Rollback},
-    {"board with no factory data is not a fault of the image", with([](H& h) { h.factoryOk = false; }), V::Confirm},
     {"OTA public key does not parse", with([](H& h) { h.otaKeyOk = false; }), V::Rollback},
     {"RFC 4231 case 1 fails", with([](H& h) { h.cryptoOk = false; }), V::Rollback},
     {"heap 54999", with([](H& h) { h.freeHeap = 54999; }), V::Rollback},
@@ -924,6 +923,7 @@ static void testProbation() {
     {"online before, Wi-Fi down at 10 min waits", pairedWith([](H& h) { h.brokerReached = false; h.wifiUp = false; h.uptimeMs = 10 * min; }), V::Wait},
     {"online before, Wi-Fi never back at 15 min", pairedWith([](H& h) { h.brokerReached = false; h.wifiUp = false; h.uptimeMs = 15 * min; }), V::Rollback},
     {"online before, broker reached then Wi-Fi lost", pairedWith([](H& h) { h.wifiUp = false; }), V::Confirm},
+    {"online before, a heap dip while the broker is not back", pairedWith([](H& h) { h.brokerReached = false; h.uptimeMs = 61000; h.freeHeap = 54999; }), V::Wait},
     {"online before, broker reached but heap low", pairedWith([](H& h) { h.freeHeap = 54999; }), V::Rollback},
   };
   for (const Row& r : online) {

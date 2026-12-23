@@ -634,7 +634,6 @@ enum class ImageVerdict : uint8_t { Wait, Confirm, Rollback };
 struct ImageHealth {
   uint32_t uptimeMs;
   bool ledShowing;
-  bool factoryOk;
   bool otaKeyOk;
   bool cryptoOk;
   uint32_t freeHeap;
@@ -649,7 +648,7 @@ inline const char* imageFault(const ImageHealth& h) {
   if (!h.ledShowing) return "led";
   if (!h.otaKeyOk) return "ota key";
   if (!h.cryptoOk) return "crypto";
-  if (h.freeHeap < kConfirmHeapMin) return "heap";
+  if (h.freeHeap < kConfirmHeapMin && (!h.wasOnline || h.brokerReached)) return "heap";
   if (h.wasOnline) {
     if (h.brokerReached || h.uptimeMs < kBrokerReturnDeadlineMs) return nullptr;
     return h.wifiUp ? "broker" : "wifi";

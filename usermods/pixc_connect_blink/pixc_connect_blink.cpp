@@ -1691,7 +1691,6 @@ class PixcConnectBlink : public Usermod {
       const Bus* led = BusManager::getBus(0);
       h.uptimeMs = now;
       h.ledShowing = led != nullptr && led->isOk() && !led->isPlaceholder() && (offMode || strip.getFps() > 0);
-      h.factoryOk = factoryDataPresent();
       h.otaKeyOk = pixc_net::otaKeyParses();
       h.freeHeap = ESP.getFreeHeap();
       h.cryptoOk = pixc::hmacSelfTest();
@@ -1718,7 +1717,9 @@ class PixcConnectBlink : public Usermod {
     void reportRollback(const char* why, uint32_t freeHeap) {
       Preferences p;
       if (p.begin("pixc_ota", false)) {
-        p.putString("why", why);
+        char saved[24];
+        snprintf(saved, sizeof(saved), "%s@%u", why, (unsigned)PIXC_FW_BUILD);
+        p.putString("why", saved);
         p.end();
       }
       char extra[128];
@@ -1740,7 +1741,7 @@ class PixcConnectBlink : public Usermod {
                  resetReasonName(), fwVersion(), (unsigned)PIXC_FW_BUILD,
                  _awaitingConfirm ? "true" : "false",
                  kRollbackSupported ? "true" : "false");
-        char why[12] = "";
+        char why[24] = "";
         Preferences p;
         if (p.begin("pixc_ota", true)) {
           if (p.isKey("why")) p.getString("why", why, sizeof(why));
