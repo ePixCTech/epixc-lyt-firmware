@@ -278,6 +278,10 @@ static void testPinGuardBackoff() {
   g.onRight(a);                                 // a right PIN forgives the address
   g.onWrong(a, t + 7000);
   CHECK(g.mayTry(a, t + 8000));                 // back to 1 s
+  const uint32_t owner = lanIp(20);
+  g.onWrong(a, t + 8000);
+  g.onRight(owner);
+  CHECK(!g.mayTry(a, t + 8001));
 }
 
 static void testPinGuardOwnerNeverLockedOut() {
