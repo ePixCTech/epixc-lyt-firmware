@@ -238,12 +238,6 @@ void doLanKeyConfirm(const Job& j) {
   post(r);
 }
 
-void hex32(const uint8_t* d, char* out ) {
-  static const char* H = "0123456789abcdef";
-  for (int i = 0; i < 32; i++) { out[i*2] = H[d[i] >> 4]; out[i*2+1] = H[d[i] & 0xF]; }
-  out[64] = 0;
-}
-
 const char* verifySignatureBytes(const uint8_t* sig, size_t sigLen, const uint8_t* digest) {
   if (sizeof(PIXC_OTA_PUBKEY_PEM) <= 1) return pixc::ota_fail::kNoSigningKey;
   mbedtls_pk_context pk;
@@ -349,29 +343,11 @@ void doOta(const Job& j) {
   if (mbedtls_sha256_finish(&sha, digest) != 0 && ok) { ok = false; failMsg = pixc::ota_fail::kDigestFailed; }
   mbedtls_sha256_free(&sha);
 
-  if (ok) {
-    if (strlen(j.sha256) != 64) {
-      ok = false;
-      failMsg = pixc::ota_fail::kNoDigest;
-    } else {
-      char got[65]; hex32(digest, got);
-      if (strcasecmp(j.sha256, got) != 0) { ok = false; failMsg = pixc::ota_fail::kShaMismatch; }
-    }
-  }
-
-  if (ok) {
-    const char* why = pixc::otaRefusal(desc.found(), desc.build(), desc.security(), PIXC_FW_BUILD, securityFloor);
-    if (why != nullptr) { ok = false; failMsg = why; }
-  }
-
-  if (ok) {
-    const char* sigFail = verifySignature(j.sigUrl, digest);
-    if (sigFail != nullptr) { ok = false; failMsg = sigFail; }
-  }
-
-  if (!ok) {
+  failMsg = pixc::otaImageFault(failMsg, j.sha256, digest, desc, PIXC_FW_BUILD, securityFloor,
+                                [&j](const uint8_t* d) { return verifySignature(j.sigUrl, d); });
+  if (failMsg != nullptr) {
     Update.abort();
-    DEBUG_PRINTF("[ePixC] OTA failed: %s\n", failMsg ? failMsg : "?");
+    DEBUG_PRINTF("[ePixC] OTA failed: %s\n", failMsg);
     otaProgress(j, "failed", 0, failMsg);
     return;
   }
@@ -731,7 +707,7 @@ class PixcConnectBlink : public Usermod {
       if (publishKind("state", buf, pendingCid[0] ? 1 : 0)) pendingCid[0] = 0;
     }
 
-    static constexpr size_t kEventExtraMax = 192 + pixc::kPanicJsonMax;
+    static constexpr size_t kEventExtraMax = pixc::kBootEventMax;
     static_assert(kEventExtraMax <= 512, "the boot event is built twice on the LED loop's stack (onMqttConnect, publishEvent)");
     bool publishEvent(const char* type, const char* extraJson = nullptr) {
       char buf[kEventExtraMax + 32];
@@ -789,14 +765,14 @@ class PixcConnectBlink : public Usermod {
       char hex[65];
       const esp_partition_t* running = esp_ota_get_running_partition();
       if (running == nullptr || esp_ota_get_partition_description(running, d) != ESP_OK) { free(d); return; }
-      pixc_net::hex32(d->app_elf_sha256, hex);
+      pixc::hex32(d->app_elf_sha256, hex);
       const pixc::PanicImage image = pixc::crashedImage(_panic.elf, hex);
       if (image == pixc::PanicImage::Running) pixc::panicImage(_panic, image, hex, nullptr, 0, 0);
       if (image != pixc::PanicImage::Other) { free(d); return; }
 
       const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
       bool inOther = other != nullptr && esp_ota_get_partition_description(other, d) == ESP_OK;
-      if (inOther) { pixc_net::hex32(d->app_elf_sha256, hex); inOther = pixc::elfMatches(_panic.elf, hex); }
+      if (inOther) { pixc::hex32(d->app_elf_sha256, hex); inOther = pixc::elfMatches(_panic.elf, hex); }
       free(d);
       if (!inOther) { pixc::panicImage(_panic, image, nullptr, nullptr, 0, 0); return; }
       static constexpr size_t kChunk = 4096;
@@ -936,8 +912,7 @@ class PixcConnectBlink : public Usermod {
     void factoryReset(const char* payload) {
       StaticJsonDocument<64> doc;
       if (deserializeJson(doc, payload)) return;
-      JsonVariant v = doc["reset"];
-      if (!doc.is<JsonObject>() || !v.is<bool>() || !v.as<bool>()) {
+      if (!pixc::resetConfirmed(doc)) {
         DEBUG_PRINTLN(F("[ePixC] /reset ignored: payload is not {\"reset\":true}"));
         return;
       }
@@ -1735,26 +1710,16 @@ class PixcConnectBlink : public Usermod {
       char extra[kEventExtraMax];
       if (!_bootReported) {
         _bootReported = true;
-        int n = snprintf(extra, sizeof(extra),
-                 "\"reason\":\"%s\",\"fw_version\":\"%s\",\"fw_build\":%u,\"rollback_armed\":%s,"
-                 "\"rollback_supported\":%s",
-                 resetReasonName(), fwVersion(), (unsigned)PIXC_FW_BUILD,
-                 _awaitingConfirm ? "true" : "false",
-                 kRollbackSupported ? "true" : "false");
         char why[24] = "";
         Preferences p;
         if (p.begin("pixc_ota", true)) {
           if (p.isKey("why")) p.getString("why", why, sizeof(why));
           p.end();
         }
-        if (why[0] && n > 0 && (size_t)n < sizeof(extra))
-          n += snprintf(extra + n, sizeof(extra) - n, ",\"rollback_why\":\"%s\"", why);
-        if (!factoryDataPresent() && n > 0 && (size_t)n < sizeof(extra))
-          n += snprintf(extra + n, sizeof(extra) - n, ",\"factory_data\":false");
-        if (_panicRead && n > 0 && (size_t)n + pixc::kPanicJsonMax < sizeof(extra)) {
-          extra[n] = ',';
-          if (pixc::formatPanic(extra + n + 1, sizeof(extra) - n - 1, _panic) == 0) extra[n] = 0;
-        }
+        const pixc::BootEvent boot{resetReasonName(), fwVersion(), (uint32_t)PIXC_FW_BUILD, _awaitingConfirm, kRollbackSupported,
+                                   (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), why, factoryDataPresent(),
+                                   _panicRead ? &_panic : nullptr};
+        pixc::formatBootEvent(extra, sizeof(extra), boot);
         if (publishEvent("boot", extra)) {
           eraseCrashDump();
           if (why[0] && p.begin("pixc_ota", false)) {
@@ -1820,21 +1785,9 @@ class PixcConnectBlink : public Usermod {
       fits &= strlcpy(job.sigUrl, doc["sig_url"] | "", sizeof(job.sigUrl)) < sizeof(job.sigUrl);
       if (job.url[0] == 0) return;
       if (!pixc::isUuid(job.jobId)) return;
-      if (!fits) {
-        publishOtaProgress(job.jobId, "failed", 0, pixc::ota_fail::kFieldTooLong);
-        return;
-      }
-      if ((job.sha256[0] != 0 && !pixc::isSha256Hex(job.sha256)) || (job.version[0] != 0 && !pixc::isVersion(job.version))) {
-        publishOtaProgress(job.jobId, "failed", 0, pixc::ota_fail::kBadField);
-        return;
-      }
-      if (job.sigUrl[0] == 0) {
-        publishOtaProgress(job.jobId, "failed", 0, pixc::ota_fail::kNoSigUrl);
-        return;
-      }
-      if (!pixc::otaUrlAllowed(job.url, PIXC_OTA_URL_PREFIX) ||
-          !pixc::otaUrlAllowed(job.sigUrl, PIXC_OTA_URL_PREFIX)) {
-        publishOtaProgress(job.jobId, "failed", 0, pixc::ota_fail::kHostNotAllowed);
+      const char* fault = pixc::otaCommandFault(fits, job.url, job.sigUrl, job.sha256, job.version, PIXC_OTA_URL_PREFIX);
+      if (fault != nullptr) {
+        publishOtaProgress(job.jobId, "failed", 0, fault);
         return;
       }
       if (_otaRunning && strcmp(job.jobId, _otaJobId) == 0) return;

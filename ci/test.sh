@@ -12,6 +12,7 @@ step "the retired product name";                   python3 scripts/brand-check.p
 step "the pinned CA roots";                        python3 ci/checks/ca-roots.py
 step "the partition table holds the expected offsets"; python3 ci/checks/partition-table.py tools/WLED_ESP32_8MB_epixc.csv
 step "the LED ceiling";                            ci/checks/abl-ceiling.sh
+step "the safety guards are still called";         python3 ci/checks/guard-calls.py
 step "the settings PIN stays dead";                ci/checks/pin-gated.sh
 step "factory provision removes its NVS image";    python3 - tools/factory_provision.py <<'PY'
 import contextlib, importlib.util, io, os, sys, tempfile

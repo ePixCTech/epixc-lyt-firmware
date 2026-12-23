@@ -85,6 +85,10 @@ static void testHotspotSubnet() {
   CHECK(!onHotspotSubnet(ip4(192, 168, 1, 20)));
   CHECK(!onHotspotSubnet(ip4(1, 2, 3, 4)));      // the octets in the wrong order
   CHECK(!onHotspotSubnet(0));
+  CHECK(pairAllowed(true, ip4(4, 3, 2, 2)));
+  CHECK(!pairAllowed(true, ip4(192, 168, 1, 20)));
+  CHECK(!pairAllowed(false, ip4(4, 3, 2, 2)));
+  CHECK(!pairAllowed(true, 0));
 }
 
 static void testLeases() {

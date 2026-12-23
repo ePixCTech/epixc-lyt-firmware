@@ -51,6 +51,8 @@ inline bool onHotspotSubnet(uint32_t ip) {
   return (ip & 0x00FFFFFFu) == (4u | (3u << 8) | (2u << 16));
 }
 
+inline bool pairAllowed(bool hotspotUp, uint32_t callerIp) { return hotspotUp && onHotspotSubnet(callerIp); }
+
 struct CaptiveProbe { const char* path; uint16_t status; const char* type; const char* body; };
 
 // OS connectivity probes, answered with the OS success reply in setup mode so no sign-in sheet opens.

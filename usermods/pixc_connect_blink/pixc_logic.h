@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "../../wled00/pixc_lan_auth.h"
 
@@ -418,6 +419,40 @@ constexpr const char* kBadSigningKey = "bad signing key";
 constexpr const char* kNotConfirmed  = "busy: running image not confirmed";
 }
 
+inline void hex32(const uint8_t* d, char* out) {
+  static const char* H = "0123456789abcdef";
+  for (int i = 0; i < 32; i++) { out[i * 2] = H[d[i] >> 4]; out[i * 2 + 1] = H[d[i] & 0xF]; }
+  out[64] = 0;
+}
+
+inline const char* otaCommandFault(bool fits, const char* url, const char* sigUrl, const char* sha256,
+                                   const char* version, const char* prefix) {
+  if (!fits) return ota_fail::kFieldTooLong;
+  if ((sha256[0] != 0 && !isSha256Hex(sha256)) || (version[0] != 0 && !isVersion(version))) return ota_fail::kBadField;
+  if (sigUrl[0] == 0) return ota_fail::kNoSigUrl;
+  if (!otaUrlAllowed(url, prefix) || !otaUrlAllowed(sigUrl, prefix)) return ota_fail::kHostNotAllowed;
+  return nullptr;
+}
+
+template <class VerifySignature>
+const char* otaImageFault(const char* downloadFault, const char* wantSha256, const uint8_t* digest,
+                          const DescScanner& desc, uint32_t runningBuild, uint32_t securityFloor,
+                          VerifySignature verifySignature) {
+  if (downloadFault != nullptr) return downloadFault;
+  if (strlen(wantSha256) != 64) return ota_fail::kNoDigest;
+  char got[65];
+  hex32(digest, got);
+  if (strcasecmp(wantSha256, got) != 0) return ota_fail::kShaMismatch;
+  const char* why = otaRefusal(desc.found(), desc.build(), desc.security(), runningBuild, securityFloor);
+  return why != nullptr ? why : verifySignature(digest);
+}
+
+template <class Doc>
+bool resetConfirmed(Doc& doc) {
+  auto v = doc["reset"];
+  return v.template is<bool>() && v.template as<bool>();
+}
+
 namespace detail {
 inline void paddedWords(const char* raw, char* out, size_t cap) {
   size_t o = 0;
@@ -812,6 +847,38 @@ inline size_t formatPanic(char* buf, size_t cap, const PanicSummary& p) {
     len = n > 0 ? len + static_cast<size_t>(n) : cap;
   }
   if (len >= cap) { buf[0] = 0; return 0; }
+  return len;
+}
+
+struct BootEvent {
+  const char* reason;
+  const char* fwVersion;
+  uint32_t fwBuild;
+  bool rollbackArmed;
+  bool rollbackSupported;
+  uint32_t minFreeHeap;
+  const char* rollbackWhy;
+  bool factoryData;
+  const PanicSummary* panic;
+};
+
+constexpr size_t kBootEventMax = 512;
+
+inline size_t formatBootEvent(char* buf, size_t cap, const BootEvent& e) {
+  int n = snprintf(buf, cap,
+                   "\"reason\":\"%s\",\"fw_version\":\"%s\",\"fw_build\":%u,\"rollback_armed\":%s,"
+                   "\"rollback_supported\":%s,\"heap_min\":%u%s%s%s%s",
+                   e.reason, e.fwVersion, static_cast<unsigned>(e.fwBuild), e.rollbackArmed ? "true" : "false",
+                   e.rollbackSupported ? "true" : "false", static_cast<unsigned>(e.minFreeHeap),
+                   e.rollbackWhy[0] ? ",\"rollback_why\":\"" : "", e.rollbackWhy, e.rollbackWhy[0] ? "\"" : "",
+                   e.factoryData ? "" : ",\"factory_data\":false");
+  if (n < 0 || static_cast<size_t>(n) >= cap) { buf[0] = 0; return 0; }
+  size_t len = static_cast<size_t>(n);
+  if (e.panic != nullptr && len + kPanicJsonMax < cap) {
+    const size_t crash = formatPanic(buf + len + 1, cap - len - 1, *e.panic);
+    buf[len] = crash ? ',' : 0;
+    if (crash) len += 1 + crash;
+  }
   return len;
 }
 

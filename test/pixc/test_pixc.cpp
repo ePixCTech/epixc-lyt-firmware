@@ -1197,7 +1197,124 @@ static void stateJsonWithCidFitsTheBuffer() {
   CHECK(std::strstr(buf, "\"cid\"") == nullptr);
 }
 
+static bool sameWord(const char* got, const char* want) {
+  return (got == nullptr || want == nullptr) ? got == want : std::strcmp(got, want) == 0;
+}
+
+static void testOtaCommandFault() {
+  namespace f = pixc::ota_fail;
+  const char* prefix = pixc::kOtaUrlPrefixProduction;
+  const char* url = "https://api.epixc.in/firmware/esp32s3/1/pixc.bin";
+  const char* sig = "https://api.epixc.in/firmware/esp32s3/1/pixc.sig";
+  const std::string sha(64, 'a');
+  const auto fault = [&](const char* u, const char* s, const char* d, const char* v) {
+    return pixc::otaCommandFault(true, u, s, d, v, prefix);
+  };
+  CHECK(fault(url, sig, sha.c_str(), "17.0.1-pixc18") == nullptr);
+  CHECK(fault(url, sig, "", "") == nullptr);
+  CHECK(sameWord(fault("https://evil.example/firmware/pixc.bin", sig, sha.c_str(), "1"), f::kHostNotAllowed));
+  CHECK(sameWord(fault(url, "https://evil.example/firmware/pixc.sig", sha.c_str(), "1"), f::kHostNotAllowed));
+  CHECK(sameWord(fault("http://api.epixc.in/firmware/a/pixc.bin", sig, sha.c_str(), "1"), f::kHostNotAllowed));
+  CHECK(sameWord(fault(url, "", sha.c_str(), "1"), f::kNoSigUrl));
+  CHECK(sameWord(fault(url, sig, "abc", "1"), f::kBadField));
+  CHECK(sameWord(fault(url, sig, sha.c_str(), "-1"), f::kBadField));
+  CHECK(sameWord(pixc::otaCommandFault(false, url, sig, sha.c_str(), "1", prefix), f::kFieldTooLong));
+}
+
+static void testOtaImageFault() {
+  namespace f = pixc::ota_fail;
+  static const uint8_t magic[pixc::kBuildMagicLen] = PIXC_BUILD_MAGIC;
+  pixc::DescScanner desc(magic);
+  desc.feed(magic, sizeof(magic));
+  const uint8_t numbers[8] = {50, 0, 0, 0, 2, 0, 0, 0};
+  desc.feed(numbers, sizeof(numbers));
+  uint8_t digest[32];
+  for (int i = 0; i < 32; i++) digest[i] = static_cast<uint8_t>(0xe0 + i);
+  char sha[65];
+  pixc::hex32(digest, sha);
+  CHECK(std::strcmp(sha, "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff") == 0);
+  std::string upper(sha);
+  for (char& c : upper) if (c >= 'a') c = static_cast<char>(c - 'a' + 'A');
+
+  int asked = 0;
+  const char* answer = nullptr;
+  const auto verify = [&](const uint8_t* d) { asked++; CHECK(d == digest); return answer; };
+  const auto fault = [&](const char* download, const char* want, const pixc::DescScanner& d, uint32_t running, uint32_t floor) {
+    return pixc::otaImageFault(download, want, digest, d, running, floor, verify);
+  };
+  CHECK(fault(nullptr, sha, desc, 49, 2) == nullptr);
+  CHECK(fault(nullptr, upper.c_str(), desc, 49, 2) == nullptr);
+  CHECK(asked == 2);
+  answer = f::kSigMismatch;
+  CHECK(sameWord(fault(nullptr, sha, desc, 49, 2), f::kSigMismatch));
+  CHECK(asked == 3);
+  answer = nullptr;
+  std::string wrong(sha);
+  wrong[63] = '0';
+  CHECK(sameWord(fault(nullptr, wrong.c_str(), desc, 49, 2), f::kShaMismatch));
+  CHECK(sameWord(fault(nullptr, "", desc, 49, 2), f::kNoDigest));
+  CHECK(sameWord(fault(nullptr, sha, desc, 51, 2), "downgrade"));
+  CHECK(sameWord(fault(nullptr, sha, desc, 49, 3), "security downgrade"));
+  CHECK(sameWord(fault(nullptr, sha, pixc::DescScanner(magic), 49, 2), "no build descriptor"));
+  CHECK(sameWord(fault(f::kStalled, sha, desc, 49, 2), f::kStalled));
+  CHECK(asked == 3);
+}
+
+static void testResetConfirmed() {
+  const auto confirmed = [](const char* payload) {
+    StaticJsonDocument<256> doc;
+    return !deserializeJson(doc, payload) && pixc::resetConfirmed(doc);
+  };
+  CHECK(confirmed("{\"reset\":true}"));
+  for (const char* no : {"{\"reset\":false}", "{\"reset\":1}", "{\"reset\":\"true\"}", "{\"reset\":null}", "{}", "[]",
+                         "true", "null", "\"reset\"", "[{\"reset\":true}]", "{\"x\":{\"reset\":true}}"})
+    CHECK(!confirmed(no));
+}
+
+static void testBootEvent() {
+  const auto parse = [](const char* extra, DynamicJsonDocument& doc) {
+    return !deserializeJson(doc, std::string("{\"type\":\"boot\",") + extra + "}");
+  };
+  char buf[pixc::kBootEventMax];
+  DynamicJsonDocument plain(1024);
+  pixc::BootEvent e{"software", "17.0.1-pixc18", 29956219, true, true, 61234, "", true, nullptr};
+  CHECK(pixc::formatBootEvent(buf, sizeof(buf), e) == std::strlen(buf));
+  CHECK(parse(buf, plain));
+  CHECK(plain["reason"] == "software" && plain["fw_version"] == "17.0.1-pixc18" && plain["fw_build"] == 29956219);
+  CHECK(plain["rollback_armed"] == true && plain["rollback_supported"] == true && plain["heap_min"] == 61234);
+  CHECK(!plain.containsKey("rollback_why") && !plain.containsKey("factory_data") && !plain.containsKey("panic"));
+
+  char wide[16];
+  std::memset(wide, '"', sizeof(wide));
+  uint32_t bt[8];
+  for (uint32_t& pc : bt) pc = 0xFFFFFFFFu;
+  char version[pixc::kPanicVersionMax];
+  std::memset(version, '9', sizeof(version));
+  pixc::PanicSummary p;
+  pixc::panicFrom(p, wide, sizeof(wide), 0xFFFFFFFFu, bt, 8, "ffffffffffffffff", 16);
+  pixc::panicImage(p, pixc::PanicImage::Other, nullptr, version, sizeof(version), 0xFFFFFFFFu);
+  const pixc::BootEvent widest{"task_watchdog", "17.0.1-pixc18", 0xFFFFFFFFu, false, false, 524288, "ota key@4294967295", false, &p};
+  const size_t n = pixc::formatBootEvent(buf, sizeof(buf), widest);
+  std::printf("  boot event: worst case %zu bytes, buffer %zu\n", n, sizeof(buf));
+  CHECK(n == std::strlen(buf));
+  DynamicJsonDocument full(2048);
+  CHECK(parse(buf, full));
+  CHECK(full["rollback_why"] == "ota key@4294967295" && full["factory_data"] == false);
+  CHECK(full["panic"]["bt"].size() == 8);
+
+  char noRoomForCrash[pixc::kPanicJsonMax];
+  DynamicJsonDocument cut(1024);
+  CHECK(pixc::formatBootEvent(noRoomForCrash, sizeof(noRoomForCrash), widest) > 0);
+  CHECK(parse(noRoomForCrash, cut) && !cut.containsKey("panic"));
+  char tiny[32];
+  CHECK(pixc::formatBootEvent(tiny, sizeof(tiny), widest) == 0 && tiny[0] == 0);
+}
+
 int main() {
+  testOtaCommandFault();
+  testOtaImageFault();
+  testResetConfirmed();
+  testBootEvent();
   testMqttDue();
   testLanKeyHandover();
   testBriMax();

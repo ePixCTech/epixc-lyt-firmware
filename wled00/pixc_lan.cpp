@@ -150,7 +150,7 @@ String pathAndQuery(AsyncWebServerRequest* request) {
 bool validKey(const char* s, size_t n) { return pixc::lan::isLowerHex(s, n); }
 
 bool pairReachable(AsyncWebServerRequest* request) {
-  return apActive && pixc::lan::onHotspotSubnet(pixcCallerIp(request));
+  return pixc::lan::pairAllowed(apActive, pixcCallerIp(request));
 }
 
 void handlePairGet(AsyncWebServerRequest* request) {
